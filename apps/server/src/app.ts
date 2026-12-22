@@ -5,7 +5,7 @@ import {
   type ApiResponse,
 } from '@gka/shared'
 import { loadConfig, type ServerConfig } from './config.js'
-import { createStore, type Actor, type Store } from './data/store.js'
+import { createSqliteStore, createStore, type Actor, type Store } from './data/store.js'
 import { AppError, type TransitionAction, parseAction, parseRejectReason, validateArticleInput } from './validation.js'
 
 const STARTED_AT = Date.now()
@@ -42,15 +42,18 @@ function requireActor(req: Request): Actor {
   return { role, username, displayName }
 }
 
-export function createApp(cfg: ServerConfig = loadConfig(), store: Store = createStore()): Express {
+export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Express {
+  const activeStore = store ?? (cfg.dataSource === 'real'
+    ? createSqliteStore(cfg.sqlitePath, { syncDelayMs: cfg.syncDelayMs })
+    : createStore({ syncDelayMs: cfg.syncDelayMs }))
   const app = express()
   app.use(cors())
   app.use(express.json())
 
   // 统一异步/同步错误处理，保证所有错误响应形状一致
-  const handle = (fn: (req: Request, res: Response) => void) =>
+  const handle = (fn: (req: Request, res: Response, next: NextFunction) => void | Promise<void>) =>
     (req: Request, res: Response, next: NextFunction) => {
-      try { fn(req, res) } catch (e) { next(e) }
+      Promise.resolve(fn(req, res, next)).catch(next)
     }
 
   /* ---------------- 公开接口（H5 / 小程序，仅已发布内容） ---------------- */
@@ -69,18 +72,25 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
     )
   })
 
-  app.get(API_PATHS.sections, (_req, res) => respond(res, store.listSections(), cfg))
+  app.get(API_PATHS.sections, (_req, res) => respond(res, activeStore.listSections(), cfg))
 
   app.get(API_PATHS.articles, (req, res) => {
-    respond(res, store.listPublic(new URLSearchParams(req.query as Record<string, string>)), cfg)
+    respond(res, activeStore.listPublic(new URLSearchParams(req.query as Record<string, string>)), cfg)
   })
 
   app.get(API_PATHS.articleDetailPattern, handle((req, res) => {
-    const article = store.getPublicById(req.params.id)
+    const article = activeStore.getPublicById(req.params.id)
     if (!article) {
       throw new AppError(404, 'NOT_FOUND', '文章不存在或未发布')
     }
     respond(res, article, cfg)
+  }))
+
+  /** 第五阶段：公开朗读资源（仅已发布且已同步） */
+  app.get('/api/articles/:id/audio', handle((req, res) => {
+    const article = activeStore.getPublicById(req.params.id)
+    if (!article) throw new AppError(404, 'NOT_FOUND', '文章不存在或未发布')
+    respond(res, article.audioReading, cfg)
   }))
 
   /* ---------------- 鉴权 ---------------- */
@@ -88,7 +98,7 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
   app.post(API_PATHS.authLogin, handle((req, res) => {
     const { username, password } = req.body || {}
     const user = typeof username === 'string' && typeof password === 'string'
-      ? store.findUser(username, password)
+      ? activeStore.findUser(username, password)
       : undefined
     if (!user) {
       throw new AppError(401, 'UNAUTHORIZED', '账号或密码错误（演示账号见 .env.example）')
@@ -110,22 +120,22 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
 
   app.get(API_PATHS.adminOverview, handle((_req, res) => {
     requireActor(_req)
-    respond(res, store.overview(), cfg)
+    respond(res, activeStore.overview(), cfg)
   }))
 
   app.get(API_PATHS.adminArticles, handle((req, res) => {
     requireActor(req)
-    respond(res, store.listAdmin(new URLSearchParams(req.query as Record<string, string>)), cfg)
+    respond(res, activeStore.listAdmin(new URLSearchParams(req.query as Record<string, string>)), cfg)
   }))
 
   app.get(API_PATHS.adminAuditLogs, handle((req, res) => {
     requireActor(req)
-    respond(res, store.listAuditLogs(new URLSearchParams(req.query as Record<string, string>)), cfg)
+    respond(res, activeStore.listAuditLogs(new URLSearchParams(req.query as Record<string, string>)), cfg)
   }))
 
   app.get(API_PATHS.adminArticleDetailPattern, handle((req, res) => {
     requireActor(req)
-    const article = store.getAdminById(req.params.id)
+    const article = activeStore.getAdminById(req.params.id)
     if (!article) throw new AppError(404, 'NOT_FOUND', '文章不存在')
     respond(res, article, cfg)
   }))
@@ -133,14 +143,14 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
   app.post(API_PATHS.adminArticles, handle((req, res) => {
     const actor = requireActor(req)
     const input = validateArticleInput(req.body)
-    const article = store.create(input, actor)
+    const article = activeStore.create(input, actor)
     respond(res, article, cfg, '已创建草稿')
   }))
 
   app.put(API_PATHS.adminArticleDetailPattern, handle((req, res) => {
     const actor = requireActor(req)
     const input = validateArticleInput(req.body)
-    const article = store.update(req.params.id, input, actor)
+    const article = activeStore.update(req.params.id, input, actor)
     respond(res, article, cfg, '已保存修改')
   }))
 
@@ -151,8 +161,43 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
       throw new AppError(403, 'FORBIDDEN', `当前角色「${actor.role}」无权执行「${action}」`)
     }
     const reason = action === 'reject' ? parseRejectReason(req.body?.reason) : undefined
-    const article = store.transition(req.params.id, action, actor, reason)
+    const article = activeStore.transition(req.params.id, action, actor, reason)
     respond(res, article, cfg, '状态已更新')
+  }))
+
+  /* ---------------- 第五阶段：AI 语音朗读与同步 ---------------- */
+
+  app.get(API_PATHS.adminArticleVoicePattern, handle((req, res) => {
+    requireActor(req)
+    const voice = activeStore.getVoice(req.params.id)
+    if (!voice) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+    respond(res, voice, cfg)
+  }))
+
+  app.post(API_PATHS.adminArticleVoiceGeneratePattern, handle(async (req, res) => {
+    const actor = requireActor(req)
+    const voice = await activeStore.generateVoice(req.params.id, actor)
+    respond(res, voice, cfg, '语音已按当前正文版本生成')
+  }))
+
+  app.post(API_PATHS.adminArticleVoiceRetryPattern, handle(async (req, res) => {
+    const actor = requireActor(req)
+    const voice = await activeStore.generateVoice(req.params.id, actor)
+    respond(res, voice, cfg, '语音已重新生成')
+  }))
+
+  app.get(API_PATHS.adminArticleSyncPattern, handle((req, res) => {
+    requireActor(req)
+    const sync = activeStore.getSync(req.params.id)
+    if (!sync) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+    respond(res, sync, cfg)
+  }))
+
+  app.post(API_PATHS.adminArticleSyncRunPattern, handle((req, res) => {
+    const actor = requireActor(req)
+    if (actor.role !== 'admin') throw new AppError(403, 'FORBIDDEN', '仅管理员可手动触发同步')
+    const article = activeStore.runSync(req.params.id, actor)
+    respond(res, { syncStatus: article.syncStatus, syncAt: article.syncAt }, cfg, '已同步')
   }))
 
   // 404 与统一错误：正确区分 API 路径，避免返回 HTML

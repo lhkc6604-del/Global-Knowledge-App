@@ -62,6 +62,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(reason ? { reason } : {}),
     }),
+  /** 第五阶段：按当前正文版本生成/重建语音 */
+  voiceGenerate: (id: string) =>
+    request<Article['audioReading']>(API_PATHS.adminArticleVoiceGenerate(id), { method: 'POST' }),
+  voiceRetry: (id: string) =>
+    request<Article['audioReading']>(API_PATHS.adminArticleVoiceRetry(id), { method: 'POST' }),
   login: (payload: LoginRequest) =>
     request<{ user: AuthUser; token: string }>(API_PATHS.authLogin, {
       method: 'POST',

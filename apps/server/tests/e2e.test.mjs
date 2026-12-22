@@ -10,9 +10,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../dist/app.js'
+import { createStore } from '../dist/data/store.js'
 import { loadConfig } from '../dist/config.js'
 
-const app = createApp(loadConfig({ DATA_SOURCE: 'mock' }))
+const app = createApp(loadConfig({ DATA_SOURCE: 'mock', SYNC_DELAY_MS: '0' }), createStore({ syncDelayMs: 0 }))
 const server = app.listen(0)
 const base = `http://127.0.0.1:${server.address().port}`
 const ADMIN = { 'x-demo-role': 'admin', 'x-demo-user': 'admin', 'content-type': 'application/json' }
@@ -45,6 +46,7 @@ test('E2E：管理员创建 → 编辑 → 提交审核 → 审核通过 → H5 
     body: {
       title: '【示例】E2E 端到端演练文章',
       summary: '端到端流程演练摘要：北欧城市夜间经济',
+      displayMode: 'dynamic_article',
       previewSegments: [
         { type: 'text', text: '第一段：北欧城市夜间经济观察。' },
         { type: 'text', text: '第二段：关键词夜间经济、城市治理。' },
@@ -88,7 +90,12 @@ test('E2E：管理员创建 → 编辑 → 提交审核 → 审核通过 → H5 
   assert.equal(submitted.status, 200)
   assert.equal(submitted.body.data.status, 'pending_review')
 
-  // 5. 管理员审核通过并发布
+  // 5. 生成语音（发布前须就绪且版本一致）
+  const voice = await api(`/api/admin/articles/${id}/voice/generate`, { method: 'POST', headers: ADMIN })
+  assert.equal(voice.status, 200)
+  assert.equal(voice.body.data.status, 'ready')
+
+  // 6. 管理员审核通过并发布
   const approved = await api(`/api/admin/articles/${id}/approve`, { method: 'POST', headers: ADMIN })
   assert.equal(approved.status, 200)
   assert.equal(approved.body.data.status, 'published')

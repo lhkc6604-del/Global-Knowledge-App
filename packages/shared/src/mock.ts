@@ -5,7 +5,8 @@
  * 阶段三：按 docs/CONTENT_EXPERIENCE_SPEC.md 提供 previewSegments / bodyBlocks / sources，
  * 供「固定卡片 → 动态展示 → 完整阅读」三层体验与后台编辑流程演练。
  */
-import type { Article, AuditLog, SectionMeta, AuthUser } from './types.js'
+import type { Article, AuditLog, SectionMeta, AuthUser, AudioReadingSegment, BodyBlock, DisplayMode } from './types.js'
+import { computeContentHash } from './hashing.js'
 
 export const MOCK_SECTIONS: SectionMeta[] = [
   { key: 'world', title: '看看世界', subtitle: '海外信息 · 全球视野', order: 1 },
@@ -30,7 +31,9 @@ const DEMO_AUDIO = {
   mimeType: 'audio/mpeg',
 }
 
-export const MOCK_ARTICLES: Article[] = [
+type BaseArticle = Omit<Article, 'displayMode' | 'contentHash' | 'audioReading' | 'syncStatus' | 'syncAt'>
+
+const BASE_ARTICLES: BaseArticle[] = [
   {
     id: 'demo-001',
     title: '【示例】全球供应链变化的多视角观察',
@@ -54,6 +57,21 @@ export const MOCK_ARTICLES: Article[] = [
         { label: '传导方向', value: '上游供给 → 中游制造 → 终端消费' },
       ], note: '以上为排版演示占位数据，非真实统计。' },
       { type: 'quote', text: '真正值得关注的，往往不是单一事件，而是事件之间的连接方式。', attribution: '【示例】占位引用' },
+      {
+        type: 'chart',
+        chartType: 'bar',
+        title: '示意：三环节受波动影响程度（非真实数据）',
+        data: [
+          { label: '港口吞吐', value: 62 },
+          { label: '零部件库存', value: 48 },
+          { label: '运输时效', value: 71 },
+        ],
+        caliber: '示例相对指数（0-100）',
+        unit: '指数点',
+        timeRange: '【示例】占位区间',
+        sourceNote: '【示例】占位数据，非真实统计，仅用于演示信息图表块与朗读替代描述',
+        altText: '示意图表显示三个环节受波动影响的相对指数：港口吞吐 62、零部件库存 48、运输时效 71，均为占位数据，非真实统计。',
+      },
       { type: 'paragraph', text: '在真实编辑流程中，正文会围绕一个明确问题展开，给出背景、证据与不同视角，并逐条标注可核验的信息来源。当前内容仅作结构与链路验证。' },
     ],
     sources: [
@@ -183,6 +201,71 @@ export const MOCK_ARTICLES: Article[] = [
     accent: '#4c4668',
   },
 ]
+
+/**
+ * 第五阶段派生：为每篇示例文章补齐展示形式、正文哈希与就绪一致的 AI 朗读资源。
+ * - 展示形式：demo-002 / demo-004 为普通图文，demo-001 / demo-003 为动态图文（覆盖两种形式）
+ * - audioReading.segments 由正式正文块派生，contentHash 由 computeContentHash 计算，
+ *   保证「语音版本 === 正文版本」，满足发布门禁与同步前置条件。
+ */
+const DEMO_DISPLAY_MODE: Record<string, DisplayMode> = {
+  'demo-001': 'dynamic_article',
+  'demo-002': 'standard_article',
+  'demo-003': 'dynamic_article',
+  'demo-004': 'standard_article',
+}
+
+function deriveVoiceSegments(blocks: BodyBlock[]): AudioReadingSegment[] {
+  const segments: AudioReadingSegment[] = []
+  let cursor = 0
+  blocks.forEach((b, blockIndex) => {
+    let text = ''
+    switch (b.type) {
+      case 'paragraph':
+      case 'heading':
+      case 'highlight':
+      case 'quote':
+      case 'source':
+        text = b.text
+        break
+      case 'data':
+        text = [b.title, ...b.items.map((x) => `${x.label} ${x.value}`), b.note].filter(Boolean).join(' ')
+        break
+      case 'chart':
+        text = b.altText
+        break
+      case 'image':
+        text = [b.alt, b.caption].filter(Boolean).join(' ')
+        break
+    }
+    if (!text) return
+    const startMs = cursor
+    cursor += Math.max(1200, text.length * 180)
+    segments.push({ blockIndex, text, startMs, endMs: cursor })
+  })
+  return segments
+}
+
+export const MOCK_ARTICLES: Article[] = BASE_ARTICLES.map((base) => {
+  const contentHash = computeContentHash(base)
+  const segments = deriveVoiceSegments(base.bodyBlocks)
+  return {
+    ...base,
+    displayMode: DEMO_DISPLAY_MODE[base.id] || 'standard_article',
+    contentHash,
+    audioReading: {
+      status: 'ready',
+      contentHash,
+      audioUrl: 'https://example.invalid/mock-tts-audio.mp3',
+      segments,
+      durationMs: segments.length ? segments[segments.length - 1].endMs : 0,
+      version: 1,
+      updatedAt: base.updatedAt,
+    },
+    syncStatus: 'synced',
+    syncAt: base.publishedAt,
+  }
+})
 
 export const MOCK_AUDIT_LOGS: AuditLog[] = [
   {

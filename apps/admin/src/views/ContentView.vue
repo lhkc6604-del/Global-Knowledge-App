@@ -75,6 +75,8 @@ async function runAction(article: Article, action: PublishAction, reason?: strin
     withdraw: '撤回为草稿',
     create: '新建',
     update: '保存',
+    voice_generate: '生成语音',
+    sync: '同步',
   }
   // 发布/撤回等高影响操作需明确确认
   if (action === 'approve' || action === 'withdraw') {

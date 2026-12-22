@@ -1,4 +1,5 @@
 export * from './types.js'
 export * from './contracts.js'
+export * from './hashing.js'
 export * from './tokens.js'
 export * from './mock.js'

@@ -29,6 +29,22 @@ export const API_PATHS = {
   adminArticleAction: (id: string, action: PublishAction) =>
     `/api/admin/articles/${encodeURIComponent(id)}/${action}`,
   adminAuditLogs: '/api/admin/audit-logs',
+
+  /** 第五阶段：AI 语音朗读（公开，仅已发布且已同步） */
+  articleAudioPattern: '/api/articles/:id/audio',
+  articleAudio: (id: string) => `/api/articles/${encodeURIComponent(id)}/audio`,
+  /** 第五阶段：管理端语音生成/查询/重试（Pattern 供服务端注册，函数供客户端调用） */
+  adminArticleVoicePattern: '/api/admin/articles/:id/voice',
+  adminArticleVoice: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/voice`,
+  adminArticleVoiceGeneratePattern: '/api/admin/articles/:id/voice/generate',
+  adminArticleVoiceGenerate: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/voice/generate`,
+  adminArticleVoiceRetryPattern: '/api/admin/articles/:id/voice/retry',
+  adminArticleVoiceRetry: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/voice/retry`,
+  /** 第五阶段：管理端同步状态查询/手动触发 */
+  adminArticleSyncPattern: '/api/admin/articles/:id/sync',
+  adminArticleSync: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/sync`,
+  adminArticleSyncRunPattern: '/api/admin/articles/:id/sync/run',
+  adminArticleSyncRun: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/sync/run`,
 } as const
 
 export interface LoginRequest {

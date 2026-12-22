@@ -94,3 +94,12 @@ h2 { font-family: var(--gka-font-serif); font-size: 15px; font-weight: 700; marg
 .audio-fields { border-top: 1px solid var(--gka-border); padding-top: 12px; }
 .audio-warn { background: var(--gka-primary-soft); color: var(--gka-primary); font-size: 12px; padding: 9px 12px; border-radius: var(--gka-radius-sm); line-height: 1.6; }
 .editor-actions { padding-bottom: 20px; }
+
+/* 第五阶段：AI 语音朗读状态与分段预览 */
+.voice-status { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px; margin: 12px 0; }
+.voice-status code { font-size: 12px; color: var(--gka-primary); }
+.voice-segments { margin-top: 12px; border-top: 1px solid var(--gka-border); padding-top: 10px; }
+.voice-seg-row { display: flex; gap: 10px; font-size: 12px; padding: 6px 0; border-bottom: 1px dashed var(--gka-border); line-height: 1.5; }
+.voice-seg-time { flex: 0 0 108px; color: var(--gka-text-muted); font-variant-numeric: tabular-nums; }
+.voice-seg-text { flex: 1; color: var(--gka-text); }
+@media (max-width: 720px) { .voice-status { grid-template-columns: 1fr; } }

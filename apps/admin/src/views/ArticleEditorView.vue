@@ -5,12 +5,18 @@ import {
   MOCK_SECTIONS,
   STATUS_LABELS,
   audioPublishError,
+  type Article,
   type ArticleInput,
+  type AudioReading,
   type BackgroundAudio,
   type BodyBlock,
+  type ChartType,
+  type DisplayMode,
   type PreviewSegment,
   type PublishStatus,
   type SectionKey,
+  type SyncStatus,
+  type VoiceStatus,
 } from '@gka/shared'
 import { api } from '../api/client'
 
@@ -33,6 +39,14 @@ interface EditableBlock {
   attribution: string
   items: Array<{ label: string; value: string }>
   note: string
+  /** 信息图表专用字段 */
+  chartType: ChartType
+  chartRows: Array<{ label: string; value: string }>
+  caliber: string
+  unit: string
+  timeRange: string
+  sourceNote: string
+  altText: string
 }
 interface EditableSource {
   label: string
@@ -54,10 +68,31 @@ const BLOCK_TYPE_LABELS: Record<BodyBlock['type'], string> = {
   quote: '引用',
   data: '数据 / 案例',
   source: '来源引用',
+  chart: '信息图表',
+}
+const CHART_TYPE_LABELS: Record<ChartType, string> = {
+  bar: '柱状图',
+  line: '折线图',
+  pie: '饼图',
+  map: '地图',
+  timeline: '时间轴',
+  flow: '流程图',
+  compare: '对比图',
+}
+const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
+  standard_article: '普通图文',
+  dynamic_article: '动态图文',
+}
+const VOICE_STATUS_LABELS: Record<VoiceStatus, string> = {
+  none: '未生成', generating: '生成中', ready: '就绪', failed: '失败', stale: '已失效（需重新生成）',
+}
+const SYNC_STATUS_LABELS: Record<SyncStatus, string> = {
+  pending: '待同步（60 秒后可见）', synced: '已同步', blocked: '已阻断（版本不一致）',
 }
 
 const title = ref('')
 const summary = ref('')
+const displayMode = ref<DisplayMode | ''>('')
 const section = ref<SectionKey>('world')
 const tagsText = ref('')
 const readMinutes = ref(5)
@@ -80,13 +115,39 @@ const audio = ref<BackgroundAudio>({
 
 const status = ref<PublishStatus | null>(null)
 const rejectReason = ref('')
+const audioReading = ref<AudioReading | null>(null)
+const syncStatus = ref<SyncStatus | null>(null)
+const syncAt = ref('')
+const contentHash = ref('')
+const voiceBusy = ref(false)
+const voiceMsg = ref('')
+const showVoiceSegments = ref(false)
+
+const syncVisibleAtText = computed(() => {
+  if (syncStatus.value !== 'pending') return ''
+  if (!syncAt.value) return '约 60 秒后对 H5 可见'
+  const d = new Date(syncAt.value)
+  return Number.isNaN(d.getTime()) ? '约 60 秒后对 H5 可见' : `预计 ${d.toLocaleTimeString('zh-CN', { hour12: false })} 对 H5 可见`
+})
+
+function syncStateFromArticle(a: Article) {
+  audioReading.value = a.audioReading || null
+  syncStatus.value = a.syncStatus || null
+  syncAt.value = a.syncAt || ''
+  contentHash.value = a.contentHash || ''
+}
 const loading = ref(false)
 const saving = ref(false)
 const err = ref('')
 const toast = ref('')
 
 function emptyBlock(type: BodyBlock['type']): EditableBlock {
-  return { type, text: '', level: 2, title: '', url: '', alt: '', caption: '', attribution: '', items: [{ label: '', value: '' }], note: '' }
+  return {
+    type, text: '', level: 2, title: '', url: '', alt: '', caption: '', attribution: '',
+    items: [{ label: '', value: '' }], note: '',
+    chartType: 'bar', chartRows: [{ label: '', value: '' }],
+    caliber: '', unit: '', timeRange: '', sourceNote: '', altText: '',
+  }
 }
 function emptySegment(type: 'text' | 'image'): EditableSegment {
   return { type, text: '', url: '', alt: '', caption: '' }
@@ -102,7 +163,9 @@ onMounted(async () => {
     rejectReason.value = a.rejectReason || ''
     title.value = a.title
     summary.value = a.summary
+    displayMode.value = a.displayMode || ''
     section.value = a.section
+    syncStateFromArticle(a)
     tagsText.value = a.tags.join('、')
     readMinutes.value = a.readMinutes
     cover.value = a.cover || ''
@@ -129,7 +192,14 @@ onMounted(async () => {
       caption: 'caption' in b ? (b.caption || '') : '',
       attribution: 'attribution' in b ? (b.attribution || '') : '',
       items: b.type === 'data' ? b.items.map((x) => ({ ...x })) : [{ label: '', value: '' }],
-      note: b.type === 'data' ? (b.note || '') : '',
+      note: b.type === 'data' || b.type === 'chart' ? (b.note || '') : '',
+      chartType: b.type === 'chart' ? b.chartType : 'bar',
+      chartRows: b.type === 'chart' ? b.data.map((x) => ({ label: x.label, value: String(x.value) })) : [{ label: '', value: '' }],
+      caliber: b.type === 'chart' ? (b.caliber || '') : '',
+      unit: b.type === 'chart' ? (b.unit || '') : '',
+      timeRange: b.type === 'chart' ? (b.timeRange || '') : '',
+      sourceNote: b.type === 'chart' ? (b.sourceNote || '') : '',
+      altText: b.type === 'chart' ? (b.altText || '') : '',
     }))
     sources.value = a.sources.map((s) => ({ label: s.label, url: s.url || '', note: s.note || '' }))
     if (a.backgroundAudio) {
@@ -164,8 +234,20 @@ function toBodyBlocks(): BodyBlock[] {
       case 'quote': return { type: 'quote', text: b.text.trim(), ...(b.attribution.trim() ? { attribution: b.attribution.trim() } : {}) }
       case 'data': return { type: 'data', ...(b.title.trim() ? { title: b.title.trim() } : {}), items: b.items.map((x) => ({ label: x.label.trim(), value: x.value.trim() })).filter((x) => x.label && x.value), ...(b.note.trim() ? { note: b.note.trim() } : {}) }
       case 'source': return { type: 'source', text: b.text.trim(), ...(b.url.trim() ? { url: b.url.trim() } : {}) }
+      case 'chart': return {
+        type: 'chart',
+        chartType: b.chartType,
+        ...(b.title.trim() ? { title: b.title.trim() } : {}),
+        data: b.chartRows.map((x) => ({ label: x.label.trim(), value: /^-?\d+(\.\d+)?$/.test(x.value.trim()) ? Number(x.value.trim()) : x.value.trim() })).filter((x) => x.label),
+        ...(b.caliber.trim() ? { caliber: b.caliber.trim() } : {}),
+        ...(b.unit.trim() ? { unit: b.unit.trim() } : {}),
+        ...(b.timeRange.trim() ? { timeRange: b.timeRange.trim() } : {}),
+        sourceNote: b.sourceNote.trim(),
+        altText: b.altText.trim(),
+        ...(b.note.trim() ? { note: b.note.trim() } : {}),
+      }
     }
-  })
+  }).filter((x): x is BodyBlock => Boolean(x))
 }
 
 function toSources() {
@@ -176,12 +258,53 @@ function toSources() {
   })).filter((s) => s.label)
 }
 
-async function save(submitAfter = false) {
+async function generateVoice() {
+  if (!isEdit.value) {
+    voiceMsg.value = '请先保存文章草稿，再生成语音'
+    return
+  }
+  voiceBusy.value = true
+  voiceMsg.value = ''
+  try {
+    // 先保存当前正文，确保语音与最新正文版本一致
+    await save(false, true)
+    const r = await api.voiceGenerate(id.value)
+    audioReading.value = r.data
+    voiceMsg.value = r.data.status === 'ready'
+      ? `语音已生成并与正文版本一致（v${r.data.version}）`
+      : `语音状态：${r.data.status}`
+  } catch (e) {
+    voiceMsg.value = `语音生成失败：${String(e)}`
+  } finally {
+    voiceBusy.value = false
+  }
+}
+
+async function save(submitAfter = false, stayOnPage = false) {
   err.value = ''
   toast.value = ''
   if (!title.value.trim() || !summary.value.trim()) {
     err.value = '标题与卡片摘要/导读为必填项'
     return
+  }
+  if (!displayMode.value) {
+    err.value = '必须选择展示形式：普通图文 或 动态图文（二选一）'
+    return
+  }
+  if (displayMode.value === 'dynamic_article' && !segments.value.some((s) => s.type === 'text' && s.text.trim())) {
+    err.value = '动态图文至少需配置 1 段动态预览文字'
+    return
+  }
+  const chartBlocks = blocks.value.filter((b) => b.type === 'chart')
+  for (const c of chartBlocks) {
+    if (!c.sourceNote.trim() || !c.altText.trim()) {
+      err.value = '信息图表必须填写数据来源说明与朗读文字替代描述'
+      return
+    }
+    if (!c.chartRows.some((r) => r.label.trim())) {
+      err.value = '信息图表至少需配置 1 行数据'
+      return
+    }
   }
   if (!sourceName.value.trim() || !copyrightNote.value.trim()) {
     err.value = '信息源名称与版权/授权备注为必填项'
@@ -214,6 +337,7 @@ async function save(submitAfter = false) {
   const payload: ArticleInput = {
     title: title.value.trim(),
     summary: summary.value.trim(),
+    displayMode: displayMode.value,
     content: '',
     previewSegments: toPreviewSegments(),
     ...(bgAudio ? { backgroundAudio: bgAudio } : {}),
@@ -231,19 +355,22 @@ async function save(submitAfter = false) {
   saving.value = true
   try {
     let articleId = id.value
+    let saved: Article
     if (isEdit.value) {
-      await api.update(id.value, payload)
+      saved = (await api.update(id.value, payload)).data
     } else {
-      const r = await api.create(payload)
-      articleId = r.data.id
+      saved = (await api.create(payload)).data
+      articleId = saved.id
     }
+    syncStateFromArticle(saved)
     if (submitAfter) {
-      await api.action(articleId, 'submit')
+      const submitted = (await api.action(articleId, 'submit')).data
+      syncStateFromArticle(submitted)
       toast.value = '已保存并提交审核'
     } else {
       toast.value = isEdit.value ? '已保存修改' : '已保存为草稿'
     }
-    setTimeout(() => router.push('/content'), 600)
+    if (!stayOnPage) setTimeout(() => router.push('/content'), 600)
   } catch (e) {
     err.value = String(e)
   } finally {
@@ -289,6 +416,16 @@ async function save(submitAfter = false) {
           </div>
           <div class="field"><label>阅读时长（分钟）</label><input v-model.number="readMinutes" class="input" type="number" min="1" max="120" /></div>
           <div class="field"><label>标签（逗号/顿号分隔）</label><input v-model="tagsText" class="input" placeholder="示例、全球" /></div>
+        </div>
+        <div class="field">
+          <label>展示形式 <em>*</em>（普通图文 XOR 动态图文，二选一）</label>
+          <div class="mode-choices">
+            <label v-for="(label, key) in DISPLAY_MODE_LABELS" :key="key" class="mode-choice" :class="{ active: displayMode === key }">
+              <input v-model="displayMode" type="radio" name="displayMode" :value="key" />
+              <span>{{ label }}</span>
+            </label>
+          </div>
+          <p class="muted" style="margin-top:6px;">普通图文：卡片点击进入完整阅读页；动态图文：卡片点击进入动态展示页。AI 语音朗读为所有文章必备，不随展示形式改变。</p>
         </div>
         <div class="field">
           <label>卡片摘要 / 导读 <em>*</em></label>
@@ -399,6 +536,28 @@ async function save(submitAfter = false) {
             <input v-model="b.text" class="input" placeholder="来源引用文字" />
             <input v-model="b.url" class="input" style="margin-top:6px;" placeholder="来源 URL（可选）" />
           </template>
+          <template v-else-if="b.type === 'chart'">
+            <div class="field-row" style="margin-bottom:6px;">
+              <select v-model="b.chartType" class="input" style="width:auto; min-width:140px;">
+                <option v-for="(label, key) in CHART_TYPE_LABELS" :key="key" :value="key">{{ label }}</option>
+              </select>
+              <input v-model="b.title" class="input" placeholder="图表标题（可选）" />
+            </div>
+            <div v-for="(r, j) in b.chartRows" :key="j" class="field-row" style="margin-top:6px;">
+              <input v-model="r.label" class="input" placeholder="维度/标签" />
+              <input v-model="r.value" class="input" placeholder="数值/说明" />
+              <button class="btn btn-ghost btn-sm" @click="b.chartRows.splice(j, 1)">×</button>
+            </div>
+            <div class="add-row"><button class="btn btn-ghost btn-sm" @click="b.chartRows.push({ label: '', value: '' })">+ 数据行</button></div>
+            <div class="field-row" style="margin-top:6px;">
+              <input v-model="b.caliber" class="input" placeholder="数据口径" />
+              <input v-model="b.unit" class="input" placeholder="单位" />
+              <input v-model="b.timeRange" class="input" placeholder="时间范围" />
+            </div>
+            <input v-model="b.sourceNote" class="input" style="margin-top:6px;" placeholder="数据来源说明 *（必填）" />
+            <textarea v-model="b.altText" class="input" rows="2" style="margin-top:6px;" placeholder="朗读文字替代描述 *（必填，避免只读标题丢失关键信息）"></textarea>
+            <input v-model="b.note" class="input" style="margin-top:6px;" placeholder="注释（可选）" />
+          </template>
         </div>
         <div class="add-row">
           <button v-for="(label, key) in BLOCK_TYPE_LABELS" :key="key" class="btn btn-ghost btn-sm" @click="blocks.push(emptyBlock(key))">+ {{ label }}</button>
@@ -417,9 +576,40 @@ async function save(submitAfter = false) {
         <div class="add-row"><button class="btn btn-ghost btn-sm" @click="sources.push({ label: '', url: '', note: '' })">+ 参考资料</button></div>
       </fieldset>
 
-      <!-- 六、信息源元数据 -->
+      <!-- 六、AI 语音朗读（全文章必备） -->
       <fieldset class="card editor-section">
-        <legend>六、信息源元数据（仅录入，禁止抓取/转载）</legend>
+        <legend>六、AI 语音朗读（全文章必备 · 发布前须就绪且版本一致）</legend>
+        <p class="muted">发布门禁：正文与语音版本一致且语音就绪后方可发布；正文修改会使旧语音失效，须重新生成。当前采用可替换的占位 TTS 适配层。</p>
+        <div class="voice-status">
+          <div>状态：<strong>{{ audioReading ? VOICE_STATUS_LABELS[audioReading.status] : '未生成' }}</strong></div>
+          <div>语音版本：<strong>{{ audioReading ? 'v' + audioReading.version : '—' }}</strong></div>
+          <div>正文哈希：<code>{{ contentHash || '保存后计算' }}</code></div>
+          <div>版本一致：<strong>{{ audioReading && contentHash && audioReading.contentHash === contentHash ? '✅ 一致' : '⚠ 未一致' }}</strong></div>
+          <div>同步状态：<strong>{{ syncStatus ? SYNC_STATUS_LABELS[syncStatus] : '—' }}</strong></div>
+          <div v-if="syncVisibleAtText">预计可见：<strong>{{ syncVisibleAtText }}</strong></div>
+        </div>
+        <p v-if="audioReading && audioReading.errorMessage" class="audio-warn">⚠ {{ audioReading.errorMessage }}</p>
+        <p v-if="voiceMsg" class="muted">{{ voiceMsg }}</p>
+        <div class="add-row">
+          <button class="btn btn-ghost btn-sm" :disabled="voiceBusy" @click="generateVoice">
+            {{ voiceBusy ? '生成中…' : (audioReading ? '按最新正文重新生成语音' : '生成语音') }}
+          </button>
+          <button v-if="audioReading && audioReading.segments.length" class="btn btn-ghost btn-sm" @click="showVoiceSegments = !showVoiceSegments">
+            {{ showVoiceSegments ? '收起朗读分段' : '试听 / 查看朗读分段（' + audioReading.segments.length + '）' }}
+          </button>
+        </div>
+        <div v-if="showVoiceSegments && audioReading" class="voice-segments">
+          <p class="muted">占位 TTS 不产出真实音频文件；以下为分段朗读文本与时间轴，真实 TTS 接入后可直接试听。</p>
+          <div v-for="(seg, i) in audioReading.segments" :key="i" class="voice-seg-row">
+            <span class="voice-seg-time">{{ seg.startMs }}–{{ seg.endMs }}ms</span>
+            <span class="voice-seg-text">{{ seg.text }}</span>
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- 七、信息源元数据 -->
+      <fieldset class="card editor-section">
+        <legend>七、信息源元数据（仅录入，禁止抓取/转载）</legend>
         <div class="field"><label>来源名称 <em>*</em></label><input v-model="sourceName" class="input" maxlength="100" placeholder="如：模拟数据源" /></div>
         <div class="field"><label>来源 URL（可选）</label><input v-model="sourceUrl" class="input" placeholder="https://example.invalid/..." /></div>
         <div class="field"><label>版权 / 授权备注 <em>*</em></label><input v-model="copyrightNote" class="input" maxlength="300" placeholder="【示例】占位信息源，无真实授权内容" /></div>

@@ -128,4 +128,41 @@ npm run dev:admin             # 管理后台 http://127.0.0.1:5174
 - 首页「今日值得了解」日期去除硬编码 `12.22`，H5（`HomeView.vue`）与小程序（`pages/index`）同步改为动态当天日期。
 - 图片加载失败降级补齐：H5 完整阅读页正文图片块、动态展示页封面与分段图片，以及小程序对应页面，均增加 `@error` / `binderror` 降级占位提示，网络慢或图片失效时文字展示不受影响（SPEC 第 4/5 节异常处理）。
 - 复核命令全绿：`npm run typecheck`、`npm run lint`、`npm run test`（18/18）、`npm run build`、小程序全部 JS `node --check`。
-- AI 语音朗读（`docs/ARTICLE_AUDIO_READING_SPEC.md`）为产品讨论规范，明确「未授权立即开发」，本轮未实现，等待产品负责人排期拍板。
+- AI 语音朗读（`docs/ARTICLE_AUDIO_READING_SPEC.md`）在阶段三未实现；**第五阶段已按产品负责人决策 B/C/D/E 落地，见下文第十节**（此条仅记录阶段三历史状态）。
+
+## 十、第五阶段整合与开发落地（H5 + 后台，统一后端/数据库/API）
+
+> 决策记录见 `docs/STAGE5_DECISIONS.md`；任务清单与逐模块测试报告见 `docs/DEV_TASK_LIST.md`、`docs/TEST_REPORT_STAGE5_M1.md`～`M9.md`。
+
+### 启动方式
+```bash
+# 安装依赖
+npm install
+# 统一服务端（DATA_SOURCE=real 启用本地 SQLite，默认 mock）
+DATA_SOURCE=real SQLITE_PATH=./data/gka.sqlite SYNC_DELAY_MS=60000 npm run dev:server
+# H5 演示台（5173，Vite HMR 自动刷新）
+npm run dev:h5
+# Web 管理后台（5174，代理 /api 到 3001）
+npm run dev:admin
+```
+- 后台演示账号：`admin / change-me`（`admin` 全部权限）、`editor / change-me`（内容编辑），模拟鉴权。
+- H5 与后台共用同一服务端与 SQLite 数据库及内容 API；`meta.source` 如实标注 `mock` / `real`。
+
+### 第五阶段已落地能力
+- **展示形式互斥**：`displayMode: 'standard_article' | 'dynamic_article'` 必填二选一；普通图文进 `/article/:id`、动态图文进 `/dynamic/:id`。
+- **AI 语音朗读 + 悬浮播放器**：全文章必备，标题/导读后「听文章」入口，底部悬浮迷你播放器（展开、进度、倍速、上下段、收起/关闭），正文段落同步高亮，离页自动停止；`AudioPlayerBar.vue`。
+- **信息图表块**：`bodyBlocks` 内 `chart` 内容块，含类型/数据/口径/单位/时间范围/数据来源说明/朗读替代描述，非独立媒介。
+- **语音与正文版本一致**：`contentHash` 规范化纯函数；正文修改重算哈希、旧语音置 `stale`、同步置 `blocked`，须重新生成并校验一致。
+- **发布前语音门禁（决策 B）**：`approve` 时校验语音 `ready` 且 `contentHash` 一致，否则 `422 PUBLISH_GATE_FAILED`；「按需生成」仅用于缓存失效/正文变更后重建。
+- **一分钟同步（决策 C）**：发布后 `syncStatus='pending'`，延迟 `SYNC_DELAY_MS`（默认 60000ms）经 `syncTick()` 置 `synced`；公开接口仅返回 `published && synced`。
+- **占位 TTS（决策 D）**：`tts/adapter.ts` + `mockAdapter.ts` 零成本可替换适配层，明确标注占位、不产出真实音频、无未授权第三方成本。
+- **本地 SQLite（决策 E）**：Node v22 内置 `node:sqlite` `DatabaseSync`，零外部依赖，服务重启不丢失。
+
+### 验收结果
+- CI `verify` 等价全量回归通过：typecheck / lint / build / test（shared 8/8、server 19/19）。
+- 真实 SQLite 端到端：`apps/server/tests/stage5-e2e-manual.mjs` → `ALL_STAGE5_E2E_CHECKS_PASSED`。
+- 多状态截图见 `docs/screenshots/stage5-*.png`。
+
+### 交付顺序与后续
+- 本阶段**仅完成 H5 演示台 + Web 后台**；**微信小程序适配（M10）未改动**，待 H5 与后台验收通过后单独排期。
+- 已知限制更新：数据层已由进程内 mock 升级为本地 SQLite（决策 E，可选 `DATA_SOURCE=mock` 回退）；占位 TTS 待真实 TTS 授权后替换适配层实现；后台仍为模拟鉴权。
