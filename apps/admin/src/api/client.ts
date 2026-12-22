@@ -153,4 +153,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  /** 音频系统能力状态与 DeepSeek 候选声音分析 */
+  audioCapabilities: () => request<AudioCapabilities>('/api/admin/audio/capabilities'),
+  voiceRecommend: (id: string) =>
+    request<VoiceRecommendation>(`/api/admin/articles/${encodeURIComponent(id)}/voice/recommend`, { method: 'POST' }),
+}
+
+export interface AudioCapabilities {
+  realTtsConfigured: boolean
+  realTtsProvider: string | null
+  deepseekConfigured: boolean
+  deepseekModel: string | null
+  licensedBgmMediaId: string
+  licensedBgmUrl: string
+  note: string
+}
+
+export interface VoiceRecommendation {
+  provider: string
+  model: string
+  kind: string
+  candidates: Array<{ rank: number; style: string; suggestedRate: number; pacing: string; reason: string; timbreTag: string }>
+  basis: string
+  generatedAt: string
 }

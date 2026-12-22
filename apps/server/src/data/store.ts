@@ -12,6 +12,8 @@ import {
   MOCK_USERS,
   PUBLISH_TRANSITIONS,
   articleContentHash,
+  detectAudioFormat,
+  isPlayableAudioUrl,
   isVoiceConsistent,
   type Article,
   type ArticleInput,
@@ -33,6 +35,8 @@ import {
 } from '@gka/shared'
 import { AppError, assertAudioPublishable, assertPublishable } from '../validation.js'
 import { mockTtsAdapter } from '../services/tts/mockAdapter.js'
+import { buildLicensedBgmSeed } from '../services/audio/assets.js'
+import { recommendVoices } from '../services/ai/deepseek.js'
 import {
   DEFAULT_VOICE_SETTINGS,
   dbAppendAuditLog,
@@ -97,6 +101,14 @@ export interface Actor {
 export interface StoreOptions {
   /** 同步延迟毫秒数（决策 C：默认 60000，即发布后 60 秒对 H5 可见） */
   syncDelayMs?: number
+  /** 真实云 TTS 适配器（未配置时回退到占位 TTS，绝不伪造） */
+  ttsAdapter?: import('../services/tts/adapter.js').TtsAdapter
+  /** DeepSeek 文本分析配置（仅用于候选声音推荐，不提供 TTS） */
+  deepseek?: { apiKey: string; baseUrl: string; model: string }
+}
+
+function resolveAdapter(options: StoreOptions): import('../services/tts/adapter.js').TtsAdapter {
+  return options.ttsAdapter ?? mockTtsAdapter
 }
 
 interface Persistence {
@@ -121,7 +133,8 @@ interface Persistence {
 function memoryPersistence(): Persistence {
   let articles: Article[] = clone(MOCK_ARTICLES)
   let logs: AuditLog[] = clone(MOCK_AUDIT_LOGS)
-  let media: Array<{ asset: Omit<MediaAsset, 'url'>; data: Buffer }> = []
+  const bgmSeed = buildLicensedBgmSeed()
+  let media: Array<{ asset: Omit<MediaAsset, 'url'>; data: Buffer }> = [bgmSeed]
   let events: UserEvent[] = []
   let sections: SectionMeta[] = clone(MOCK_SECTIONS)
   let voiceSettings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS }
@@ -261,6 +274,8 @@ export interface Store {
   getVoiceSettings(): VoiceSettings
   saveVoiceSettings(settings: VoiceSettings, actor: Actor): VoiceSettings
   voiceQuality(id: string): VoiceQualityReport
+  /** 真实 DeepSeek 文本分析：推荐三个候选声音（非语音合成） */
+  recommendVoices(id: string): Promise<import('../services/ai/deepseek.js').VoiceRecommendation>
   listVoiceCache(): VoiceCacheEntry[]
   clearVoiceCache(articleId?: string): number
   adminMetrics(): {
@@ -276,17 +291,18 @@ export interface Store {
 
 export function createStore(options: StoreOptions = {}): Store {
   const syncDelayMs = options.syncDelayMs ?? 60_000
-  return buildStore(memoryPersistence(), syncDelayMs)
+  return buildStore(memoryPersistence(), syncDelayMs, options)
 }
 
 /** 第五阶段：基于本地 SQLite 的持久化 store（决策 E） */
 export function createSqliteStore(filePath: string, options: StoreOptions = {}): Store & { close(): void } {
   const { persistence, handle } = sqlitePersistence(filePath)
-  const store = buildStore(persistence, options.syncDelayMs ?? 60_000)
+  const store = buildStore(persistence, options.syncDelayMs ?? 60_000, options)
   return Object.assign(store, { close: () => handle.close() })
 }
 
-function buildStore(p: Persistence, syncDelayMs: number): Store {
+function buildStore(p: Persistence, syncDelayMs: number, options: StoreOptions = {}): Store {
+  const ttsAdapter = resolveAdapter(options)
   let seq = 1
   const nextId = (): string => `art-${Date.now().toString(36)}-${(seq++).toString(36)}`
   const nextLogId = (): string => `log-${Date.now().toString(36)}-${(seq++).toString(36)}`
@@ -469,11 +485,30 @@ function buildStore(p: Persistence, syncDelayMs: number): Store {
       }
       p.saveArticle(article)
       try {
-        const generated = await mockTtsAdapter.synthesize(article.bodyBlocks)
+        const generated = await ttsAdapter.synthesize(article.bodyBlocks)
+        let audioUrl = generated.audioUrl
+        // 真实云 TTS 返回音频字节：落盘为站内媒体资产并给出真实可播放 URL
+        if (generated.audioBytes) {
+          const voiceId = `voice-${id}-v${article.audioReading.version}-${Date.now().toString(36)}`
+          const asset = p.insertMedia({
+            id: voiceId,
+            articleId: id,
+            kind: 'audio',
+            filename: `${voiceId}.mp3`,
+            mimeType: generated.mimeType || 'audio/mpeg',
+            sizeBytes: generated.audioBytes.length,
+            alt: `${article.title} 的 AI 朗读音频`,
+            caption: `真实云 TTS 生成（${generated.provider || ttsAdapter.name}），正文版本 ${contentHash}`,
+            sourceNote: `真实云 TTS 官方授权音色生成，服务商 ${generated.provider || ttsAdapter.name}`,
+            createdAt: new Date().toISOString(),
+            createdBy: 'system',
+          }, generated.audioBytes)
+          audioUrl = asset.url
+        }
         article.audioReading = {
           status: 'ready',
           contentHash,
-          audioUrl: generated.audioUrl,
+          audioUrl,
           segments: generated.segments,
           durationMs: generated.durationMs,
           version: article.audioReading.version,
@@ -726,12 +761,20 @@ function buildStore(p: Persistence, syncDelayMs: number): Store {
       const allowed: Record<string, string[]> = {
         image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'],
         chart: ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'],
+        audio: ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/flac'],
       }
       if (!allowed[input.kind]?.includes(input.mimeType)) {
-        throw new AppError(400, 'VALIDATION_ERROR', `不支持的${input.kind === 'chart' ? '图表' : '图片'}格式：${input.mimeType}`)
+        throw new AppError(400, 'VALIDATION_ERROR', `不支持的${input.kind === 'chart' ? '图表' : input.kind === 'audio' ? '音频' : '图片'}格式：${input.mimeType}`)
+      }
+      // 真实音频须通过文件头校验，严禁空文件/文本/占位内容冒充音频
+      if (input.kind === 'audio' && !detectAudioFormat(input.data)) {
+        throw new AppError(400, 'INVALID_AUDIO_FILE', '文件内容不是合法音频（需真实 MP3/WAV/OGG/M4A/FLAC 文件头）')
       }
       if (input.kind === 'chart' && !input.sourceNote?.trim()) {
         throw new AppError(400, 'VALIDATION_ERROR', '信息图表图片须填写数据来源说明')
+      }
+      if (input.kind === 'audio' && !input.sourceNote?.trim()) {
+        throw new AppError(422, 'AUDIO_LICENSE_REQUIRED', '上传音频须填写来源与授权说明')
       }
       const id = `media-${Date.now().toString(36)}-${(seq++).toString(36)}`
       const asset = p.insertMedia({
@@ -748,7 +791,8 @@ function buildStore(p: Persistence, syncDelayMs: number): Store {
         createdBy: actor.displayName,
       }, input.data)
       const related = allArticles().find((a) => a.id === input.articleId)!
-      log(actor, 'update', related, `上传${input.kind === 'chart' ? '信息图表图片' : '图片'}：${input.filename}`)
+      const kindLabel = input.kind === 'chart' ? '信息图表图片' : input.kind === 'audio' ? '音频' : '图片'
+      log(actor, 'update', related, `上传${kindLabel}：${input.filename}`)
       return asset
     },
 
@@ -853,14 +897,41 @@ function buildStore(p: Persistence, syncDelayMs: number): Store {
         { name: '朗读分段完整', passed: (v?.segments?.length || 0) > 0, detail: `${v?.segments?.length || 0} 个分段` },
         { name: '时间轴递增', passed: (v?.segments || []).every((s, i, arr) => s.startMs >= 0 && s.endMs > s.startMs && (i === 0 || s.startMs >= arr[i - 1].startMs)), detail: '校验 startMs / endMs' },
         { name: '朗读文本非空', passed: (v?.segments || []).every((s) => s.text.trim().length > 0), detail: '每段均须含朗读文本' },
-        { name: '音频资源地址', passed: Boolean(v?.audioUrl), detail: v?.audioUrl || '无（占位 TTS）' },
+        {
+          name: '音频资源地址',
+          passed: Boolean(v?.audioUrl),
+          detail: v?.audioUrl
+            ? (isPlayableAudioUrl(v.audioUrl) ? v.audioUrl : `占位地址（不可真实播放）：${v.audioUrl}`)
+            : '无（未生成语音）',
+        },
       ]
       return {
         articleId: id,
         status: v?.status || 'none',
+        // 兼容决策 D 的元数据质检契约；真实音频是否已生成由 realAudioReady 如实披露
         passed: checks.every((c) => c.passed),
+        realAudioReady: isPlayableAudioUrl(v?.audioUrl),
         checks,
         checkedAt: new Date().toISOString(),
+      }
+    },
+
+    async recommendVoices(id: string) {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      const ds = options.deepseek
+      if (!ds?.apiKey) throw new AppError(503, 'TTS_UNAVAILABLE', 'DeepSeek 密钥未配置，无法执行真实文章分析')
+      try {
+        return await recommendVoices({
+          apiKey: ds.apiKey,
+          baseUrl: ds.baseUrl,
+          model: ds.model,
+          title: a.title,
+          summary: a.summary,
+          bodyBlocks: a.bodyBlocks,
+        })
+      } catch (e) {
+        throw new AppError(502, 'TTS_UNAVAILABLE', `DeepSeek 文章分析失败：${String(e)}`)
       }
     },
 

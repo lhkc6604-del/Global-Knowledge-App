@@ -1,8 +1,9 @@
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import cors from 'cors'
 import { API_PATHS, type ApiResponse } from '@gka/shared'
-import { loadConfig, type ServerConfig } from './config.js'
-import { createSqliteStore, createStore, type Actor, type Store } from './data/store.js'
+import { hasRealTts, loadConfig, type ServerConfig } from './config.js'
+import { createSqliteStore, createStore, type Actor, type Store, type StoreOptions } from './data/store.js'
+import { createCloudTtsAdapter } from './services/tts/cloudTtsAdapter.js'
 import { AppError, type TransitionAction, parseAction, parseRejectReason, validateArticleInput } from './validation.js'
 
 const STARTED_AT = Date.now()
@@ -45,10 +46,30 @@ function requireAdmin(req: Request): Actor {
   return actor
 }
 
+/** 依据配置构造统一 store（供 app 与入口定时器共用，确保 TTS/DeepSeek 配置一致生效） */
+export function createStoreForConfig(cfg: ServerConfig): Store & { close?: () => void } {
+  const storeOptions: StoreOptions = {
+    syncDelayMs: cfg.syncDelayMs,
+    deepseek: cfg.deepseekApiKey
+      ? { apiKey: cfg.deepseekApiKey, baseUrl: cfg.deepseekBaseUrl, model: cfg.deepseekModel }
+      : undefined,
+    ttsAdapter: hasRealTts(cfg)
+      ? createCloudTtsAdapter({
+          provider: cfg.ttsProvider || cfg.ttsBaseUrl,
+          baseUrl: cfg.ttsBaseUrl,
+          apiKey: cfg.ttsApiKey,
+          model: cfg.ttsModel,
+          voice: cfg.ttsVoice,
+        })
+      : undefined,
+  }
+  return cfg.dataSource === 'real'
+    ? createSqliteStore(cfg.sqlitePath, storeOptions)
+    : createStore(storeOptions)
+}
+
 export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Express {
-  const activeStore = store ?? (cfg.dataSource === 'real'
-    ? createSqliteStore(cfg.sqlitePath, { syncDelayMs: cfg.syncDelayMs })
-    : createStore({ syncDelayMs: cfg.syncDelayMs }))
+  const activeStore = store ?? createStoreForConfig(cfg)
   const app = express()
   app.use(cors())
   // 图片/图表以上传方式入库（base64 JSON），放宽请求体上限至 12MB
@@ -94,13 +115,36 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
     respond(res, article.audioReading, cfg)
   }))
 
-  /** 后台媒体资源：H5 与后台统一读取图片/图表文件 */
+  /** 后台媒体资源：H5 与后台统一读取图片/图表/真实音频文件，支持 HTTP Range（<audio> 拖动进度必需） */
   app.get(API_PATHS.mediaFilePattern, handle((req, res) => {
     const row = activeStore.getMedia(req.params.id)
     if (!row) throw new AppError(404, 'NOT_FOUND', '媒体资源不存在')
+    const total = row.data.length
     res.setHeader('Content-Type', row.asset.mimeType)
+    res.setHeader('Accept-Ranges', 'bytes')
     res.setHeader('Cache-Control', 'public, max-age=86400')
-    res.send(row.data)
+    const range = req.header('range')
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+      if (!m) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end()
+        return
+      }
+      const start = m[1] ? Number(m[1]) : 0
+      const end = m[2] ? Math.min(Number(m[2]), total - 1) : total - 1
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total || start < 0) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end()
+        return
+      }
+      const chunk = row.data.subarray(start, end + 1)
+      res.status(206)
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`)
+      res.setHeader('Content-Length', String(chunk.length))
+      res.end(chunk)
+      return
+    }
+    res.setHeader('Content-Length', String(total))
+    res.end(row.data)
   }))
 
   /** H5 用户行为上报：收藏 / 取消收藏 / 分享 / 阅读，落统一数据库供后台查询 */
@@ -243,15 +287,16 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
     const actor = requireActor(req)
     const { articleId, kind, filename, mimeType, dataBase64, alt, caption, sourceNote } = req.body || {}
     if (typeof articleId !== 'string' || !articleId.trim()) throw new AppError(400, 'VALIDATION_ERROR', '须指定关联文章 articleId')
-    if (kind !== 'image' && kind !== 'chart') throw new AppError(400, 'VALIDATION_ERROR', '媒体种类仅支持 image / chart')
+    if (kind !== 'image' && kind !== 'chart' && kind !== 'audio') throw new AppError(400, 'VALIDATION_ERROR', '媒体种类仅支持 image / chart / audio')
     if (typeof dataBase64 !== 'string' || !dataBase64.trim()) throw new AppError(400, 'VALIDATION_ERROR', '缺少文件内容 dataBase64')
     const data = Buffer.from(dataBase64, 'base64')
-    if (!data.length || data.length > 8 * 1024 * 1024) throw new AppError(400, 'VALIDATION_ERROR', '文件大小须在 1B~8MB 之间')
+    const maxBytes = kind === 'audio' ? 20 * 1024 * 1024 : 8 * 1024 * 1024
+    if (!data.length || data.length > maxBytes) throw new AppError(400, 'VALIDATION_ERROR', `文件大小须在 1B~${Math.round(maxBytes / 1024 / 1024)}MB 之间`)
     const asset = activeStore.uploadMedia({
       articleId: articleId.trim(),
       kind,
       filename: typeof filename === 'string' && filename.trim() ? filename.trim().slice(0, 120) : `upload-${Date.now()}`,
-      mimeType: typeof mimeType === 'string' ? mimeType : 'image/png',
+      mimeType: typeof mimeType === 'string' && mimeType.trim() ? mimeType : kind === 'audio' ? 'audio/mpeg' : 'image/png',
       sizeBytes: data.length,
       ...(typeof alt === 'string' && alt.trim() ? { alt: alt.trim() } : {}),
       ...(typeof caption === 'string' && caption.trim() ? { caption: caption.trim() } : {}),
@@ -296,6 +341,29 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
   app.get(API_PATHS.adminVoiceQualityPattern, handle((req, res) => {
     requireActor(req)
     respond(res, activeStore.voiceQuality(req.params.id), cfg)
+  }))
+
+  /** 真实 DeepSeek 文章分析：推荐三个候选声音（文本建议，非语音合成） */
+  app.post('/api/admin/articles/:id/voice/recommend', handle(async (req, res) => {
+    requireActor(req)
+    const rec = await activeStore.recommendVoices(req.params.id)
+    respond(res, rec, cfg, '已由 DeepSeek 分析文章并给出三个候选声音（文本建议）')
+  }))
+
+  /** 音频系统能力状态：如实披露真实 TTS / DeepSeek / 授权背景音乐是否就绪 */
+  app.get('/api/admin/audio/capabilities', handle((req, res) => {
+    requireActor(req)
+    respond(res, {
+      realTtsConfigured: hasRealTts(cfg),
+      realTtsProvider: cfg.ttsProvider || null,
+      deepseekConfigured: Boolean(cfg.deepseekApiKey),
+      deepseekModel: cfg.deepseekApiKey ? cfg.deepseekModel : null,
+      licensedBgmMediaId: 'bgm-licensed-001',
+      licensedBgmUrl: '/api/media/bgm-licensed-001/file',
+      note: hasRealTts(cfg)
+        ? '真实云 TTS 已配置，可生成文章真实音频'
+        : '真实云 TTS 未配置：文章朗读仍为占位 TTS；授权背景音乐已真实可播放；DeepSeek 仅用于文本分析推荐候选声音',
+    }, cfg)
   }))
 
   app.get(API_PATHS.adminVoiceCache, handle((req, res) => {

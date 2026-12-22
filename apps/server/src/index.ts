@@ -1,11 +1,8 @@
-import { createApp } from './app.js'
+import { createApp, createStoreForConfig } from './app.js'
 import { loadConfig } from './config.js'
-import { createSqliteStore, createStore } from './data/store.js'
 
 const cfg = loadConfig()
-const store = cfg.dataSource === 'real'
-  ? createSqliteStore(cfg.sqlitePath, { syncDelayMs: cfg.syncDelayMs })
-  : createStore({ syncDelayMs: cfg.syncDelayMs })
+const store = createStoreForConfig(cfg)
 const app = createApp(cfg, store)
 
 // 第五阶段：一分钟同步机制——每 5 秒检查到期且版本一致的待同步文章

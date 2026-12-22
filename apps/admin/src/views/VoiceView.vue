@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import type { Article, VoiceCacheEntry, VoiceQualityReport, VoiceSettings } from '@gka/shared'
-import { api } from '../api/client'
+import { api, type AudioCapabilities, type VoiceRecommendation } from '../api/client'
 import { auth } from '../stores/auth'
 
 const settings = ref<VoiceSettings | null>(null)
 const cache = ref<VoiceCacheEntry[]>([])
 const articles = ref<Article[]>([])
 const quality = ref<VoiceQualityReport | null>(null)
+const capabilities = ref<AudioCapabilities | null>(null)
+const recommendation = ref<VoiceRecommendation | null>(null)
 const selectedId = ref('')
 const err = ref('')
 const toast = ref('')
 const busy = ref(false)
+const recBusy = ref(false)
 const canManage = computed(() => auth.can('system:manage'))
 
 const VOICE_OPTIONS = [
@@ -28,16 +31,29 @@ function flash(msg: string) {
 async function load() {
   err.value = ''
   try {
-    const [s, c, a] = await Promise.all([
+    const [s, c, a, cap] = await Promise.all([
       api.voiceSettings(),
       api.voiceCache(),
       api.articles({ page: 1, pageSize: 100, sort: 'updated' }),
+      api.audioCapabilities(),
     ])
     settings.value = s.data
     cache.value = c.data
     articles.value = a.data.items
+    capabilities.value = cap.data
     if (!selectedId.value && articles.value.length) selectedId.value = articles.value[0].id
   } catch (e) { err.value = String(e) }
+}
+
+async function recommend() {
+  if (!selectedId.value) return
+  recBusy.value = true
+  err.value = ''
+  try {
+    const r = await api.voiceRecommend(selectedId.value)
+    recommendation.value = r.data
+    flash(`已由 DeepSeek（${r.data.model}）分析并给出 3 个候选声音（文本建议）`)
+  } catch (e) { err.value = String(e) } finally { recBusy.value = false }
 }
 
 onMounted(load)
@@ -92,6 +108,21 @@ const selectedArticle = computed(() => articles.value.find((a) => a.id === selec
     <div v-if="toast" class="toast">{{ toast }}</div>
     <div v-if="err" class="alert">{{ err }}</div>
 
+    <!-- 音频系统能力状态：如实披露真实 TTS / DeepSeek / 授权背景音乐 -->
+    <div v-if="capabilities" class="card" style="margin-bottom:16px; padding:12px 14px;">
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:12px;">
+        <span class="badge" :style="{ background: capabilities.realTtsConfigured ? '#e6f4ea' : '#fdf0ec', color: capabilities.realTtsConfigured ? '#2f6b4b' : '#b8452e' }">
+          真实云 TTS：{{ capabilities.realTtsConfigured ? '已接入 ' + capabilities.realTtsProvider : '未配置（文章朗读仍为占位）' }}
+        </span>
+        <span class="badge" :style="{ background: capabilities.deepseekConfigured ? '#e6f4ea' : '#fdf0ec', color: capabilities.deepseekConfigured ? '#2f6b4b' : '#b8452e' }">
+          DeepSeek 文本分析：{{ capabilities.deepseekConfigured ? '已接入 ' + capabilities.deepseekModel : '未配置' }}
+        </span>
+        <span class="badge" style="background:#e6f4ea; color:#2f6b4b;">授权背景音乐：真实可播放</span>
+      </div>
+      <p class="muted" style="margin-top:8px; font-size:11px;">{{ capabilities.note }}</p>
+      <audio :src="capabilities.licensedBgmUrl" controls preload="none" style="margin-top:8px; max-width:280px; height:34px;" />
+    </div>
+
     <div class="grid-2">
       <!-- 音色配置 -->
       <div class="card">
@@ -138,6 +169,7 @@ const selectedArticle = computed(() => articles.value.find((a) => a.id === selec
         </div>
         <div class="ops" style="margin-bottom:12px;">
           <button class="btn" :disabled="busy || !selectedId" @click="generate(selectedId)">按最新正文生成语音</button>
+          <button class="btn btn-ghost" :disabled="recBusy || !selectedId" @click="recommend">{{ recBusy ? '分析中…' : 'AI 推荐三个候选声音' }}</button>
           <button class="btn btn-ghost" :disabled="!selectedId" @click="checkQuality">质量检测</button>
           <button class="btn btn-ghost" :disabled="!canManage || !selectedId" @click="clearCache(selectedId)">清理该篇缓存</button>
         </div>
@@ -146,9 +178,23 @@ const selectedArticle = computed(() => articles.value.find((a) => a.id === selec
           <div>版本：<strong>v{{ selectedArticle.audioReading?.version || 0 }}</strong></div>
           <div>正文哈希：<code>{{ selectedArticle.contentHash || '—' }}</code></div>
           <div>分段数：<strong>{{ selectedArticle.audioReading?.segments?.length || 0 }}</strong></div>
+          <div>真实音频：<strong>{{ quality?.realAudioReady ? '已就绪' : '未就绪（占位 TTS）' }}</strong></div>
         </div>
+
+        <!-- DeepSeek 真实文本分析推荐的三候选声音 -->
+        <div v-if="recommendation" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--gka-border);">
+          <h2>AI 推荐三个候选声音（DeepSeek 文本分析）</h2>
+          <p class="muted" style="font-size:11px; margin:4px 0 8px;">依据：{{ recommendation.basis }} · 仅为文本风格建议，须在接入真实云 TTS 官方授权音色后手动确认并生成</p>
+          <div v-for="c in recommendation.candidates" :key="c.rank" class="voice-seg-row" style="display:block; padding:8px 0;">
+            <strong>候选 {{ c.rank }} · {{ c.style }}</strong>
+            <span class="muted"> · 建议语速 {{ c.suggestedRate }}× · 音色分类 {{ c.timbreTag }}</span>
+            <div class="muted">{{ c.pacing }}</div>
+            <div>{{ c.reason }}</div>
+          </div>
+        </div>
+
         <div v-if="selectedArticle?.audioReading?.segments?.length" class="voice-segments">
-          <div class="muted" style="margin-bottom:6px;">朗读分段预览（占位 TTS，试听以分段文本与时间轴呈现）：</div>
+          <div class="muted" style="margin-bottom:6px;">朗读分段预览（占位 TTS 仅文本与时间轴；真实音频就绪后可播放）：</div>
           <div v-for="(s, i) in selectedArticle.audioReading.segments" :key="i" class="voice-seg-row">
             <span class="voice-seg-time">{{ (s.startMs / 1000).toFixed(1) }}s - {{ (s.endMs / 1000).toFixed(1) }}s</span>
             <span class="voice-seg-text">{{ s.text }}</span>

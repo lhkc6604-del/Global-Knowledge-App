@@ -48,8 +48,8 @@ export type PublishAction =
   | 'purge'
   | 'voice_config'
 
-/** 按文章归档的媒体资源种类（后台「图片与图表」） */
-export type MediaKind = 'image' | 'chart'
+/** 按文章归档的媒体资源种类（后台「图片与图表 / 音频」） */
+export type MediaKind = 'image' | 'chart' | 'audio'
 
 /** 按文章单独上传的图片 / 图表资源 */
 export interface MediaAsset {
@@ -103,7 +103,10 @@ export interface VoiceSettings {
 export interface VoiceQualityReport {
   articleId: string
   status: VoiceStatus
+  /** 占位 TTS 决策下的元数据质检是否通过（兼容 Stage5 契约） */
   passed: boolean
+  /** 是否具备真实可播放音频文件（非占位地址）；未接入真实 TTS 前恒为 false */
+  realAudioReady: boolean
   checks: Array<{ name: string; passed: boolean; detail: string }>
   checkedAt: string
 }

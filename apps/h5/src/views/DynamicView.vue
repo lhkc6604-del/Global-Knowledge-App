@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { MOCK_SECTIONS, type Article } from '@gka/shared'
+import { MOCK_SECTIONS, isPlayableAudioUrl, type Article } from '@gka/shared'
 import { api } from '../api/client'
 
 /**
@@ -41,7 +41,7 @@ const musicError = ref('')
 const sectionTitle = computed(() =>
   MOCK_SECTIONS.find((s) => s.key === article.value?.section)?.title || '',
 )
-const hasAudio = computed(() => Boolean(article.value?.backgroundAudio?.url))
+const hasAudio = computed(() => isPlayableAudioUrl(article.value?.backgroundAudio?.url))
 const segments = computed(() => article.value?.previewSegments || [])
 
 function stopLoop() {
@@ -235,7 +235,7 @@ watch(() => route.params.id, load)
       ref="audioEl"
       :src="article.backgroundAudio.url"
       loop
-      preload="none"
+      preload="metadata"
       @error="onAudioError"
     />
 

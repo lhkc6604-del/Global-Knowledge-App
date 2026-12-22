@@ -20,6 +20,7 @@ import {
   type UserEventType,
   type VoiceSettings,
 } from '@gka/shared'
+import { buildLicensedBgmSeed } from '../services/audio/assets.js'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS articles (
@@ -105,7 +106,20 @@ export function openDatabase(filePath: string): DbHandle {
   const db = new DatabaseSync(filePath)
   db.exec(SCHEMA)
   seedIfEmpty(db)
+  seedLicensedBgm(db)
   return { db, close: () => db.close() }
+}
+
+/** 授权背景音乐作为站内媒体资产幂等落库（无论 articles 是否已初始化） */
+function seedLicensedBgm(db: DatabaseSync): void {
+  const { asset, data } = buildLicensedBgmSeed()
+  db.prepare(
+    `INSERT OR IGNORE INTO media_assets (id, article_id, kind, filename, mime_type, size_bytes, alt, caption, source_note, data, created_at, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    asset.id, asset.articleId, asset.kind, asset.filename, asset.mimeType, asset.sizeBytes,
+    asset.alt || null, asset.caption || null, asset.sourceNote || null, data, asset.createdAt, asset.createdBy,
+  )
 }
 
 function seedIfEmpty(db: DatabaseSync): void {

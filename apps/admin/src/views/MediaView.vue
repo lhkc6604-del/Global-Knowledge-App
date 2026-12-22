@@ -51,7 +51,9 @@ async function onFileChange(e: Event) {
   const file = input.files?.[0]
   if (!file) return
   if (!articleId.value) { err.value = '请先选择关联文章'; return }
-  if (file.size > 8 * 1024 * 1024) { err.value = '文件不得超过 8MB'; return }
+  const maxBytes = kind.value === 'audio' ? 20 * 1024 * 1024 : 8 * 1024 * 1024
+  if (file.size > maxBytes) { err.value = `文件不得超过 ${Math.round(maxBytes / 1024 / 1024)}MB`; return }
+  if (kind.value === 'audio' && !sourceNote.value.trim()) { err.value = '上传音频须填写来源与授权说明'; return }
   busy.value = true
   err.value = ''
   try {
@@ -60,13 +62,14 @@ async function onFileChange(e: Event) {
       articleId: articleId.value,
       kind: kind.value,
       filename: file.name,
-      mimeType: file.type || 'image/png',
+      mimeType: file.type || (kind.value === 'audio' ? 'audio/mpeg' : 'image/png'),
       dataBase64,
       alt: alt.value.trim() || undefined,
       caption: caption.value.trim() || undefined,
       sourceNote: sourceNote.value.trim() || undefined,
     })).data
-    flash(`已上传${kind.value === 'chart' ? '信息图表图片' : '图片'}：${asset.filename}（按文章单独归档）`)
+    const kindLabel = kind.value === 'chart' ? '信息图表图片' : kind.value === 'audio' ? '授权音频' : '图片'
+    flash(`已上传${kindLabel}：${asset.filename}（按文章单独归档）`)
     alt.value = ''; caption.value = ''; sourceNote.value = ''
     input.value = ''
     await load()
@@ -101,7 +104,7 @@ function copyUrl(asset: MediaAsset) {
     <div v-if="err" class="alert">{{ err }}</div>
 
     <div class="card" style="margin-bottom:16px;">
-      <h2>上传图片 / 图表图片</h2>
+      <h2>上传图片 / 图表图片 / 授权音频</h2>
       <div class="field-row">
         <div class="field">
           <label>关联文章 <em>*</em></label>
@@ -114,6 +117,7 @@ function copyUrl(asset: MediaAsset) {
           <select v-model="kind" class="input">
             <option value="image">文章图片</option>
             <option value="chart">信息图表图片</option>
+            <option value="audio">授权音频（背景音乐 / 朗读）</option>
           </select>
         </div>
         <div class="field">
@@ -127,13 +131,19 @@ function copyUrl(asset: MediaAsset) {
           <input v-model="caption" class="input" placeholder="可选" />
         </div>
         <div class="field" style="grid-column: span 2;">
-          <label>数据来源说明 <em v-if="kind === 'chart'">*（图表图片必填）</em></label>
-          <input v-model="sourceNote" class="input" :placeholder="kind === 'chart' ? '例如：来源 XX 公开年报，口径为……' : '可选'" />
+          <label>数据来源与授权说明 <em v-if="kind === 'chart' || kind === 'audio'">*（{{ kind === 'chart' ? '图表图片' : '音频' }}必填）</em></label>
+          <input v-model="sourceNote" class="input" :placeholder="kind === 'chart' ? '例如：来源 XX 公开年报，口径为……' : kind === 'audio' ? '例如：XX 提供的授权音频，授权范围……' : '可选'" />
         </div>
       </div>
       <label class="btn" style="cursor:pointer;">
-        {{ busy ? '上传中…' : (kind === 'chart' ? '选择并上传图表图片' : '选择并上传文章图片') }}
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" :disabled="busy" style="display:none;" @change="onFileChange" />
+        {{ busy ? '上传中…' : (kind === 'chart' ? '选择并上传图表图片' : kind === 'audio' ? '选择并上传授权音频' : '选择并上传文章图片') }}
+        <input
+          type="file"
+          :accept="kind === 'audio' ? 'audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/aac,audio/flac' : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'"
+          :disabled="busy"
+          style="display:none;"
+          @change="onFileChange"
+        />
       </label>
     </div>
 
@@ -150,9 +160,12 @@ function copyUrl(asset: MediaAsset) {
         <thead><tr><th>预览</th><th>文件名</th><th>类型</th><th>所属文章</th><th>来源说明</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="m in filtered" :key="m.id">
-            <td><img :src="m.url" :alt="m.alt || m.filename" style="width:56px; height:40px; object-fit:cover; border-radius:4px; border:1px solid var(--gka-border);" /></td>
+            <td>
+              <audio v-if="m.kind === 'audio'" :src="m.url" controls preload="none" style="max-width:220px; height:34px;" />
+              <img v-else :src="m.url" :alt="m.alt || m.filename" style="width:56px; height:40px; object-fit:cover; border-radius:4px; border:1px solid var(--gka-border);" />
+            </td>
             <td style="font-weight:600;">{{ m.filename }}<div class="muted">{{ (m.sizeBytes / 1024).toFixed(1) }} KB</div></td>
-            <td>{{ m.kind === 'chart' ? '信息图表' : '文章图片' }}</td>
+            <td>{{ m.kind === 'chart' ? '信息图表' : m.kind === 'audio' ? '授权音频' : '文章图片' }}</td>
             <td>{{ articleTitle(m.articleId) }}</td>
             <td class="muted">{{ m.sourceNote || '—' }}</td>
             <td>

@@ -21,12 +21,16 @@ const DEMO_SOURCE = {
   copyrightNote: '【示例】占位信息源，仅用于流程演示，非真实来源，无授权内容',
 }
 
-/** 示例音频：仅用于演示音乐控件与「加载失败降级」，非真实音乐，含完整来源与授权占位记录 */
+/**
+ * 授权背景音乐：使用产品负责人提供的真实音频文件（audio.mp3，约 31 秒）。
+ * 由服务端作为媒体资产落盘并通过 /api/media/bgm-licensed-001/file 提供真实字节流（支持 Range）。
+ * 授权说明按负责人拍板记为「用户提供授权音频」，具体授权范围以负责人确认为准。
+ */
 const DEMO_AUDIO = {
-  url: 'https://example.invalid/mock-bg-audio.mp3',
-  title: '【示例】占位背景音乐',
-  source: '【示例】占位音频资源，仅用于界面演示，非真实音乐',
-  license: '【示例】占位授权记录，仅用于演示授权字段，不构成真实授权',
+  url: '/api/media/bgm-licensed-001/file',
+  title: '授权背景音乐（audio.mp3）',
+  source: '产品负责人提供的本地授权音频文件 audio.mp3',
+  license: '用户提供授权音频（具体授权范围以负责人确认为准）',
   authorized: true,
   mimeType: 'audio/mpeg',
 }
