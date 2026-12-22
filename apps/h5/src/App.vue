@@ -8,16 +8,18 @@ const navs = [
   { key: 'mine', name: '我的', to: '/mine' },
 ]
 const isNavActive = (name: string) => route.name === name
+/** 动态展示页为沉浸态，隐藏底部导航；完整阅读页显示底部导航与操作区 */
+const immersive = () => route.name === 'dynamic'
 </script>
 
 <template>
   <div class="stage">
     <div class="stage-note">H5 演示站 · 暂定 B 艺术编辑风探索版 · 模拟数据（视觉未最终定稿）</div>
     <div class="phone">
-      <div class="phone-scroll">
+      <div class="phone-scroll" :class="{ immersive: immersive() }">
         <RouterView />
       </div>
-      <nav class="tabbar">
+      <nav v-if="!immersive()" class="tabbar">
         <RouterLink v-for="n in navs" :key="n.key" :to="n.to" class="tab" :class="{ active: isNavActive(n.name) }">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" v-if="n.key === 'home'"><path d="M3 11l9-8 9 8v9H3z"/></svg>
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" v-else-if="n.key === 'discover'"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>

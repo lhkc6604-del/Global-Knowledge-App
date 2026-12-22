@@ -1,0 +1,41 @@
+<view class="dyn-page" bindtap="onFirstInteraction">
+  <view class="dyn-top">
+    <text class="dyn-back" bindtap="goBack">← 返回</text>
+    <text class="dyn-kicker">{{article.sectionLabel}} · 动态预览</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="dyn-state">正在加载内容…</view>
+  <view wx:elif="{{err}}" class="dyn-state">{{err}}</view>
+
+  <scroll-view wx:elif="{{article}}" class="dyn-scroll" scroll-y bindscroll="onUserScroll">
+    <view class="dyn-hero" style="background:{{article.accent}};">
+      <image wx:if="{{article.cover && !coverFailed}}" src="{{article.cover}}" mode="aspectFill" class="dyn-cover" binderror="onCoverError" />
+      <view class="dyn-hero-overlay">
+        <text class="dyn-issue">{{article.sectionLabel}}</text>
+        <view class="dyn-title">{{article.title}}</view>
+      </view>
+    </view>
+
+    <view class="dyn-segments">
+      <view wx:for="{{segments}}" wx:key="index" class="dyn-seg {{item.visible ? 'visible' : ''}}">
+        <image wx:if="{{item.type === 'image' && !item.failed}}" src="{{item.url}}" mode="widthFix" class="dyn-seg-img" data-index="{{index}}" binderror="onSegImageError" />
+        <view wx:elif="{{item.type === 'image'}}" class="img-fallback">图片暂不可用，文字展示不受影响</view>
+        <view wx:else class="dyn-seg-text">{{item.text}}</view>
+        <view wx:if="{{item.type === 'image' && item.caption}}" class="dyn-seg-caption">{{item.caption}}</view>
+      </view>
+      <view wx:if="{{finished}}" class="dyn-end">
+        <view class="dyn-end-line"></view>
+        <view class="dyn-end-text">{{reducedMotion ? '已按系统「减少动态效果」偏好显示静态预览' : '动态预览已结束'}}</view>
+        <button class="dyn-read-btn" bindtap="goReadFull">阅读全文 →</button>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{article}}" class="dyn-controls">
+    <button class="dyn-ctrl" bindtap="togglePause">{{paused ? '▶ 继续' : '❚❚ 暂停'}}</button>
+    <button wx:if="{{hasAudio}}" class="dyn-ctrl {{musicOn ? 'on' : ''}}" bindtap="toggleMusic">{{musicOn ? '♪ 音乐开' : '♪ 音乐关'}}</button>
+    <button class="dyn-read" bindtap="goReadFull">阅读全文</button>
+  </view>
+  <view wx:if="{{musicBlocked}}" class="dyn-hint" bindtap="playAudio">自动播放受限，点击开启背景音乐（或保持静音阅读）</view>
+  <view wx:elif="{{musicError}}" class="dyn-hint">{{musicError}}</view>
+</view>

@@ -45,11 +45,19 @@ test('E2E：管理员创建 → 编辑 → 提交审核 → 审核通过 → H5 
     body: {
       title: '【示例】E2E 端到端演练文章',
       summary: '端到端流程演练摘要：北欧城市夜间经济',
-      content: '端到端正文：北欧城市夜间经济观察。关键词：夜间经济、城市治理。',
+      previewSegments: [
+        { type: 'text', text: '第一段：北欧城市夜间经济观察。' },
+        { type: 'text', text: '第二段：关键词夜间经济、城市治理。' },
+      ],
+      bodyBlocks: [
+        { type: 'paragraph', text: '端到端正文：北欧城市夜间经济观察。关键词：夜间经济、城市治理。' },
+        { type: 'heading', text: '背景' },
+        { type: 'highlight', text: '重点观点占位卡片' },
+      ],
+      sources: [{ label: '【示例】占位参考资料', url: 'https://example.invalid/e2e-ref' }],
       section: 'world',
       tags: ['示例', 'E2E', '夜间经济'],
       readMinutes: 6,
-      author: '演示编辑部',
       sourceInfo: {
         name: '模拟数据源',
         url: 'https://example.invalid/e2e',

@@ -1,7 +1,10 @@
 /**
  * 全端共享数据模型（H5 / 管理后台 / 小程序 / 服务端唯一事实来源）
  * 说明：板块与导航命名沿用产品基线 V2.0；内容条目为【模拟数据】，非真实资讯。
- * 阶段二（Issue #4）：扩展文章发布工作流、信息源字段、操作审计与分页契约。
+ * 阶段三（docs/CONTENT_EXPERIENCE_SPEC.md 唯一执行基准）：
+ *   - 三层内容体验：固定卡片(A) → 动态展示页(B) → 完整文章阅读页(C)
+ *   - 仅保留「收藏」「分享」，彻底移除作者/关注/点赞/评论/粉丝等社交字段与相关推荐
+ *   - 新增 previewSegments / backgroundAudio(含授权) / bodyBlocks / sources
  */
 
 /** 四大内容板块（不含个人知识管理板块） */
@@ -36,19 +39,66 @@ export interface ArticleSourceInfo {
   copyrightNote: string
 }
 
+/** 动态展示分段：文本段或图片段（SPEC 第3节 previewSegments） */
+export type PreviewSegment =
+  | { type: 'text'; text: string }
+  | { type: 'image'; url: string; alt?: string; caption?: string }
+
+/** 背景音频（可选，必须具备合法授权/来源记录；未授权不得发布） */
+export interface BackgroundAudio {
+  /** 音频文件 URL，需 http/https 或相对静态资源路径 */
+  url: string
+  /** 音乐名称（可选） */
+  title?: string
+  /** 来源说明（必填） */
+  source: string
+  /** 授权状态/许可说明（必填，如 CC0 / 自有版权 / 已获授权） */
+  license: string
+  /** 是否已获得合法授权：false 时禁止发布 */
+  authorized: boolean
+  /** 音频格式（可选，如 audio/mpeg） */
+  mimeType?: string
+  /** 文件大小字节（可选，用于格式/大小校验） */
+  sizeBytes?: number
+}
+
+/** 完整正文结构化内容块（SPEC 第3节 bodyBlocks） */
+export type BodyBlock =
+  | { type: 'paragraph'; text: string }
+  | { type: 'heading'; text: string; level?: 2 | 3 }
+  | { type: 'image'; url: string; alt?: string; caption?: string }
+  | { type: 'highlight'; title?: string; text: string }
+  | { type: 'quote'; text: string; attribution?: string }
+  | { type: 'data'; title?: string; items: Array<{ label: string; value: string }>; note?: string }
+  | { type: 'source'; text: string; url?: string }
+
+/** 信息来源与参考资料条目（SPEC 第3节 sources） */
+export interface ArticleSourceRef {
+  label: string
+  url?: string
+  note?: string
+}
+
 export interface Article {
   id: string
   title: string
+  /** 卡片/导读摘要（真实正文节选或摘要，非营销口号） */
   summary: string
-  /** 正文（模拟内容为占位文本） */
+  /** 兼容旧字段：纯文本正文（由 bodyBlocks 拼合，供搜索与迁移） */
   content: string
+  /** 动态展示分段序列（B 页基于此处播放） */
+  previewSegments: PreviewSegment[]
+  /** 可选背景音乐（含授权状态与来源） */
+  backgroundAudio?: BackgroundAudio
+  /** 完整正文结构化内容块（C 页渲染） */
+  bodyBlocks: BodyBlock[]
+  /** 信息来源与参考资料 */
+  sources: ArticleSourceRef[]
   section: SectionKey
   tags: string[]
   readMinutes: number
   /** 封面图 URL；为空时前端用 accent 占位 */
   cover?: string
-  /** 作者 / 来源说明 */
-  author: string
   /** 信息源元数据 */
   sourceInfo: ArticleSourceInfo
   /** 兼容旧字段：展示用来源名（= sourceInfo.name） */
@@ -60,7 +110,7 @@ export interface Article {
   updatedAt: string
   /** 发布时间（仅 published 有值） */
   publishedAt?: string
-  /** 创建/最后操作者（模拟鉴权身份） */
+  /** 创建/最后操作者（模拟鉴权身份，仅后台审计，不对用户展示） */
   createdBy?: string
   updatedBy?: string
   isFeatured?: boolean
@@ -74,11 +124,14 @@ export interface ArticleInput {
   title: string
   summary: string
   content: string
+  previewSegments: PreviewSegment[]
+  backgroundAudio?: BackgroundAudio
+  bodyBlocks: BodyBlock[]
+  sources: ArticleSourceRef[]
   section: SectionKey
   tags: string[]
   readMinutes: number
   cover?: string
-  author: string
   sourceInfo: ArticleSourceInfo
   isFeatured?: boolean
   isTodayBrief?: boolean
@@ -178,4 +231,20 @@ export const STATUS_LABELS: Record<PublishStatus, string> = {
   pending_review: '待审核',
   published: '已发布',
   rejected: '已退回',
+}
+
+/** 背景音频发布门禁（前后端共用唯一事实来源）：返回错误文案，null 表示可发布 */
+export function audioPublishError(audio: BackgroundAudio | undefined): string | null {
+  if (!audio) return null
+  if (!audio.url || !audio.url.trim()) return '背景音乐 URL 不能为空'
+  if (!/^https?:\/\//i.test(audio.url) && !audio.url.startsWith('/')) {
+    return '背景音乐 URL 需为 http/https 或站内路径'
+  }
+  if (!audio.source || !audio.source.trim()) return '背景音乐须填写来源说明'
+  if (!audio.license || !audio.license.trim()) return '背景音乐须填写授权状态/许可说明'
+  if (!audio.authorized) return '背景音乐未获合法授权，不得发布'
+  if (audio.sizeBytes !== undefined && audio.sizeBytes > 20 * 1024 * 1024) {
+    return '背景音乐文件不得超过 20MB'
+  }
+  return null
 }

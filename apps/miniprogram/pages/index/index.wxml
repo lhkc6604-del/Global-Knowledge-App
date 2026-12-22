@@ -1,15 +1,53 @@
 <view class="pad">
-  <view style="display:flex; justify-content:space-between; align-items:center;">
-    <view class="title">Global Knowledge</view>
-    <text class="badge">{{ connected ? 'API 已连接' : '本地 mock' }} · {{ dataSource }}</text>
+  <view class="masthead">
+    <view style="display:flex; justify-content:space-between; align-items:center;">
+      <text class="issue">GLOBAL KNOWLEDGE · 知识探索</text>
+      <text class="badge">{{ connected ? 'API 已连接' : '服务未连接' }} · {{ dataSource }}</text>
+    </view>
+    <view class="brand">Global Knowledge</view>
+    <view class="tagline">看懂世界 · 筛选价值 · 拓宽视角</view>
   </view>
-  <view class="card" style="margin-top:24rpx;">
-    <view style="font-size:30rpx; font-weight:700;">首页精选（占位）</view>
-    <view class="sub">此为微信小程序工程骨架演示，内容待产品确认。</view>
-  </view>
-  <view style="font-size:28rpx; font-weight:700; margin:28rpx 0 16rpx;">内容板块</view>
-  <view class="card" wx:for="{{sections}}" wx:key="key">
-    <view style="font-size:28rpx; font-weight:700;">{{item.title}}</view>
-    <view class="sub">{{item.subtitle}}</view>
-  </view>
+
+  <view wx:if="{{loading}}" class="state-box">正在加载已发布内容…</view>
+
+  <block wx:else>
+    <view class="sec-head"><text class="sec-title">首页精选</text><text class="sec-more" bindtap="goDiscover">全部 ↗</text></view>
+    <view wx:if="{{featured}}" class="fixed-card" data-id="{{featured.id}}" bindtap="onCardTap">
+      <view class="fixed-cover" style="background:{{featured.accent}};">
+        <image wx:if="{{featured.cover}}" src="{{featured.cover}}" mode="aspectFill" />
+        <text wx:else class="cover-num">{{featured.num}}</text>
+        <text class="cover-tag">{{featured.sectionTitle}}</text>
+      </view>
+      <view class="fixed-body">
+        <view class="fixed-title">{{featured.title}}</view>
+        <view class="fixed-excerpt">{{featured.excerpt}}</view>
+        <view class="fixed-foot"><text>{{featured.readMinutes}} 分钟阅读</text><text class="enter-hint">点击阅读 →</text></view>
+      </view>
+    </view>
+
+    <view class="sec-head"><text class="sec-title">内容板块</text><text class="sec-more">04</text></view>
+    <view class="grid2">
+      <view wx:for="{{sections}}" wx:key="key" class="tile" data-key="{{item.key}}" bindtap="onSectionTap">
+        <text class="tile-num">0{{index + 1}}</text>
+        <view class="tile-t">{{item.title}}</view>
+        <view class="tile-s">{{item.subtitle}}</view>
+      </view>
+    </view>
+
+    <view class="sec-head"><text class="sec-title">今日值得了解</text><text class="sec-more">{{todayLabel}}</text></view>
+    <view wx:for="{{today}}" wx:key="id" class="fixed-card" data-id="{{item.id}}" bindtap="onCardTap">
+      <view class="fixed-cover" style="background:{{item.accent}}; height:200rpx;">
+        <image wx:if="{{item.cover}}" src="{{item.cover}}" mode="aspectFill" />
+        <text wx:else class="cover-num">{{item.num}}</text>
+        <text class="cover-tag">{{item.sectionTitle}}</text>
+      </view>
+      <view class="fixed-body">
+        <view class="fixed-title">{{item.title}}</view>
+        <view class="fixed-excerpt">{{item.excerpt}}</view>
+        <view class="fixed-foot"><text>{{item.readMinutes}} 分钟阅读</text><text class="enter-hint">点击阅读 →</text></view>
+      </view>
+    </view>
+  </block>
+
+  <view class="footnote">暂定 B「艺术编辑风」探索版，视觉未最终定稿；全部内容为显式标注的模拟数据。卡片为静态预览，点击后进入动态展示。</view>
 </view>

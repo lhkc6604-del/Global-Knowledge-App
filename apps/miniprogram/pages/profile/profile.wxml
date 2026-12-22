@@ -1,4 +1,15 @@
 <view class="pad">
-  <view class="title">{{title}}</view>
-  <view class="card" style="margin-top:24rpx;"><view class="sub">微信小程序骨架占位页，功能待产品确认后实现。</view></view>
+  <view class="masthead">
+    <text class="issue">PROFILE · 我的</text>
+    <view class="brand">我的</view>
+  </view>
+  <view class="card" style="margin-top:24rpx;">
+    <view class="title">关于本产品</view>
+    <view class="sub">{{note}}</view>
+  </view>
+  <view class="card">
+    <view class="title">当前状态</view>
+    <view class="sub">{{visual}}</view>
+    <view class="sub">{{data}}</view>
+  </view>
 </view>

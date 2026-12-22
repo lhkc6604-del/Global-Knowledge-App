@@ -19,7 +19,7 @@ import {
   type SectionMeta,
   type AuthUser,
 } from '@gka/shared'
-import { AppError } from '../validation.js'
+import { AppError, assertAudioPublishable } from '../validation.js'
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
@@ -96,7 +96,9 @@ export function createStore() {
       if (q.featured && !a.isFeatured) return false
       if (q.today && !a.isTodayBrief) return false
       if (keyword) {
-        const hay = [a.title, a.summary, a.content, ...a.tags, a.author, a.source].join(' ').toLowerCase()
+        const previewText = a.previewSegments.map((s) => (s.type === 'text' ? s.text : s.caption || s.alt || '')).join(' ')
+        const sourceText = a.sources.map((s) => `${s.label} ${s.note || ''}`).join(' ')
+        const hay = [a.title, a.summary, a.content, previewText, sourceText, ...a.tags, a.source].join(' ').toLowerCase()
         if (!hay.includes(keyword)) return false
       }
       return true
@@ -118,15 +120,6 @@ export function createStore() {
 
     getPublicById(id: string): Article | undefined {
       return articles.find((a) => a.id === id && a.status === 'published')
-    },
-
-    getRelated(id: string, limit = 3): Article[] {
-      const current = articles.find((a) => a.id === id && a.status === 'published')
-      if (!current) return []
-      const others = articles.filter((a) => a.status === 'published' && a.id !== id)
-      const sameSection = others.filter((a) => a.section === current.section)
-      const rest = others.filter((a) => a.section !== current.section)
-      return [...sameSection, ...rest].slice(0, limit)
     },
 
     /** 管理端接口：可查全部状态，支持筛选/搜索/分页/排序 */
@@ -183,6 +176,8 @@ export function createStore() {
       if (action === 'reject' && !reason) {
         throw new AppError(400, 'REASON_REQUIRED', '退回必须填写原因')
       }
+      // 发布门禁：未授权/无来源/无许可的背景音乐不得发布（SPEC 第3节）
+      if (action === 'approve') assertAudioPublishable(article.backgroundAudio)
       const now = new Date().toISOString()
       article.status = nextStatus
       article.updatedAt = now

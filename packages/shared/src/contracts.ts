@@ -12,11 +12,8 @@ export const API_PATHS = {
   articles: '/api/articles',
   /** 服务端 Express 路由注册用，占位符不编码 */
   articleDetailPattern: '/api/articles/:id',
-  /** 服务端相关推荐路由 */
-  articleRelatedPattern: '/api/articles/:id/related',
   /** 客户端调用用，对真实 id 编码 */
   articleDetail: (id: string) => `/api/articles/${encodeURIComponent(id)}`,
-  articleRelated: (id: string) => `/api/articles/${encodeURIComponent(id)}/related`,
   featured: '/api/articles?featured=1',
   todayBrief: '/api/articles?today=1',
 

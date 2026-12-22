@@ -37,11 +37,19 @@ function sampleInput(overrides = {}) {
   return {
     title: '【示例】端到端测试文章',
     summary: '用于验证发布闭环的模拟摘要',
-    content: '用于验证发布闭环的模拟正文，包含可搜索关键词：量子计算。',
     section: 'behind',
     tags: ['示例', '测试'],
     readMinutes: 6,
-    author: '演示编辑部',
+    previewSegments: [
+      { type: 'text', text: '第一段动态预览文字。' },
+      { type: 'text', text: '第二段动态预览文字，包含关键词：量子计算。' },
+    ],
+    bodyBlocks: [
+      { type: 'paragraph', text: '用于验证发布闭环的模拟正文，包含可搜索关键词：量子计算。' },
+      { type: 'heading', text: '小标题' },
+      { type: 'highlight', text: '重点观点卡片' },
+    ],
+    sources: [{ label: '【示例】占位参考资料', url: 'https://example.invalid/ref' }],
     sourceInfo: {
       name: '模拟数据源',
       url: 'https://example.invalid/source',
@@ -67,16 +75,20 @@ test('健康检查、板块与公开列表均标注 mock 来源', async () => {
   assert.ok(a.body.data.items.every((x) => x.status === 'published'))
 })
 
-test('公开详情、相关推荐与筛选/搜索/分页', async () => {
+test('公开详情含三层体验字段、无相关推荐接口，且筛选/搜索/分页可用', async () => {
   const d = await get('/api/articles/demo-001')
   assert.equal(d.status, 200)
   assert.equal(d.body.data.id, 'demo-001')
   assert.ok(d.body.data.content.length > 10)
   assert.ok(d.body.data.sourceInfo.name)
+  assert.ok(d.body.data.previewSegments.length > 0)
+  assert.ok(d.body.data.bodyBlocks.length > 0)
+  assert.ok(d.body.data.sources.length > 0)
+  assert.equal(d.body.data.author, undefined)
 
+  // SPEC 明确禁止相关推荐接口
   const rel = await get('/api/articles/demo-001/related')
-  assert.equal(rel.status, 200)
-  assert.ok(rel.body.data.every((x) => x.id !== 'demo-001' && x.status === 'published'))
+  assert.equal(rel.status, 404)
 
   const bySection = await get('/api/articles?section=world')
   assert.ok(bySection.body.data.items.every((x) => x.section === 'world'))
@@ -212,4 +224,56 @@ test('输入校验：非法板块、空标题、非法来源 URL 被拒绝', asy
   assert.equal(overview.status, 200)
   assert.ok(overview.body.data.publishedCount >= 4)
   assert.ok(Array.isArray(overview.body.data.recentLogs))
+})
+
+test('【关键】未授权背景音乐不得发布（SPEC 第3节/第7节）', async () => {
+  // 草稿可暂存未授权音频，但审核通过发布必须被门禁拦截
+  const created = await post('/api/admin/articles', sampleInput({
+    title: '【示例】未授权音频文章',
+    backgroundAudio: {
+      url: 'https://example.invalid/unlicensed.mp3',
+      source: '',
+      license: '',
+      authorized: false,
+    },
+  }))
+  assert.equal(created.status, 200)
+  const id = created.body.data.id
+  assert.equal((await post(`/api/admin/articles/${id}/submit`, {}, EDITOR)).status, 200)
+
+  const blocked = await post(`/api/admin/articles/${id}/approve`, {}, ADMIN)
+  assert.equal(blocked.status, 422)
+  assert.equal(blocked.body.meta.code, 'AUDIO_LICENSE_REQUIRED')
+  assert.equal((await get(`/api/articles/${id}`)).status, 404)
+
+  // 审核退回 → 补全授权信息 → 重新提交 → 正常发布
+  assert.equal((await post(`/api/admin/articles/${id}/reject`, { reason: '背景音乐缺少授权记录' }, ADMIN)).status, 200)
+  await put(`/api/admin/articles/${id}`, sampleInput({
+    title: '【示例】已授权音频文章',
+    backgroundAudio: {
+      url: 'https://example.invalid/licensed.mp3',
+      source: '自有版权音频',
+      license: '自有版权',
+      authorized: true,
+    },
+  }), EDITOR)
+  assert.equal((await post(`/api/admin/articles/${id}/submit`, {}, EDITOR)).status, 200)
+  const approved = await post(`/api/admin/articles/${id}/approve`, {}, ADMIN)
+  assert.equal(approved.status, 200)
+  assert.equal(approved.body.data.status, 'published')
+  assert.equal((await get(`/api/articles/${id}`)).status, 200)
+})
+
+test('阶段三 SPEC：结构化正文/动态预览格式校验', async () => {
+  const badPreview = await post('/api/admin/articles', sampleInput({ previewSegments: [] }))
+  assert.equal(badPreview.status, 400)
+  assert.equal(badPreview.body.meta.code, 'VALIDATION_ERROR')
+
+  const badBlocks = await post('/api/admin/articles', sampleInput({ bodyBlocks: [{ type: 'video', url: 'x' }] }))
+  assert.equal(badBlocks.status, 400)
+
+  const badAudioUrl = await post('/api/admin/articles', sampleInput({
+    backgroundAudio: { url: 'javascript:alert(1)', source: 'x', license: 'x', authorized: true },
+  }))
+  assert.equal(badAudioUrl.status, 400)
 })

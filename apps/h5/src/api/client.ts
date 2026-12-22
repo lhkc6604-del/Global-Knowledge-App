@@ -39,5 +39,4 @@ export const api = {
   /** 公开列表：服务端只返回已发布内容 */
   articles: (q: Partial<ArticleQuery> = {}) => request<Paged<Article>>(`${API_PATHS.articles}${qs(q)}`),
   article: (id: string) => request<Article>(API_PATHS.articleDetail(id)),
-  related: (id: string) => request<Article[]>(API_PATHS.articleRelated(id)),
 }
