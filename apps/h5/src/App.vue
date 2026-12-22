@@ -12,7 +12,7 @@ const isNavActive = (name: string) => route.name === name
 
 <template>
   <div class="stage">
-    <div class="stage-note">H5 本地演示站 · 模拟数据（非正式视觉规范，待产品拍板）</div>
+    <div class="stage-note">H5 演示站 · 暂定 B 艺术编辑风探索版 · 模拟数据（视觉未最终定稿）</div>
     <div class="phone">
       <div class="phone-scroll">
         <RouterView />

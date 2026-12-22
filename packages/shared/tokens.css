@@ -1,13 +1,20 @@
+/* 暂定 B「艺术编辑风」探索版设计 token —— 非最终品牌视觉定稿。
+ * 依据 Issue #2 产品负责人评论：暂定 B 作为设计探索基准，保持可配置、不锁死配色/字体/Logo。
+ * 所有值集中在 :root，可在外部覆盖以持续迭代而不改业务代码。
+ */
 :root {
-  --gka-bg: #f7f8fa;
-  --gka-surface: #ffffff;
-  --gka-text: #1f2430;
-  --gka-text-muted: #6b7280;
-  --gka-border: #e5e7eb;
-  --gka-primary: #3b5bdb;
-  --gka-primary-soft: #edf2ff;
-  --gka-radius-sm: 8px;
-  --gka-radius-md: 12px;
-  --gka-radius-lg: 16px;
+  --gka-bg: #faf7f0;
+  --gka-surface: #fffdf8;
+  --gka-text: #1c1a17;
+  --gka-text-muted: #6b655c;
+  --gka-border: #e5ded1;
+  --gka-primary: #b23a2b;
+  --gka-primary-soft: #f6e7e2;
+  --gka-accent: #b23a2b;
+  --gka-radius-sm: 3px;
+  --gka-radius-md: 6px;
+  --gka-radius-lg: 10px;
   --gka-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --gka-font-serif: Georgia, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --gka-reading-width: 38em;
 }
