@@ -10,8 +10,15 @@ import type { AuthUser, UserRole } from '@gka/shared'
  */
 const PERMISSIONS: Record<UserRole, string[]> = {
   viewer: ['dashboard:view'],
-  editor: ['dashboard:view', 'content:view', 'content:edit'],
-  admin: ['dashboard:view', 'content:view', 'content:edit', 'system:manage'],
+  editor: ['dashboard:view', 'content:view', 'content:edit', 'content:submit'],
+  admin: [
+    'dashboard:view',
+    'content:view',
+    'content:edit',
+    'content:submit',
+    'content:review',
+    'system:manage',
+  ],
 }
 
 const state = reactive<{ user: AuthUser | null; token: string }>({ user: null, token: '' })
