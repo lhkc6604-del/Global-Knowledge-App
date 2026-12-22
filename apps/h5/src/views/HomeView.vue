@@ -33,6 +33,11 @@ onMounted(load)
 
 const featured = computed(() => articles.value.find((a) => a.isFeatured) || articles.value[0])
 const today = computed(() => articles.value.filter((a) => a.isTodayBrief))
+/** 「今日值得了解」展示当天日期（MM.DD），随设备时间动态更新 */
+const todayLabel = computed(() => {
+  const d = new Date()
+  return `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+})
 </script>
 
 <template>
@@ -70,7 +75,7 @@ const today = computed(() => articles.value.filter((a) => a.isTodayBrief))
         </RouterLink>
       </div>
 
-      <div class="sec-head"><h2>今日值得了解</h2><span class="more">12.22</span></div>
+      <div class="sec-head"><h2>今日值得了解</h2><span class="more">{{ todayLabel }}</span></div>
       <div v-if="!today.length" class="state-box">今日暂无精选速览。</div>
       <ArticleCard v-for="(a, i) in today" :key="a.id" :article="a" :index="i + 1" />
     </template>

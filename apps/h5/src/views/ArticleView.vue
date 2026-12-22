@@ -18,12 +18,14 @@ const loading = ref(true)
 const err = ref('')
 const shareNote = ref('')
 const imgFailed = ref(false)
+const failedImages = ref<Record<number, boolean>>({})
 
 async function load() {
   loading.value = true
   err.value = ''
   shareNote.value = ''
   imgFailed.value = false
+  failedImages.value = {}
   try {
     const d = await api.article(String(route.params.id))
     article.value = d.data
@@ -88,7 +90,16 @@ async function share() {
           <p v-if="block.type === 'paragraph'" class="blk-paragraph">{{ block.text }}</p>
           <h2 v-else-if="block.type === 'heading'" class="blk-heading">{{ block.text }}</h2>
           <figure v-else-if="block.type === 'image'" class="blk-figure">
-            <img :src="block.url" :alt="block.alt || ''" loading="lazy" />
+            <img
+              v-if="!failedImages[i]"
+              :src="block.url"
+              :alt="block.alt || ''"
+              loading="lazy"
+              @error="failedImages[i] = true"
+            />
+            <div v-else class="img-fallback" role="img" :aria-label="block.alt || '图片加载失败'">
+              图片暂不可用，正文内容不受影响
+            </div>
             <figcaption v-if="block.caption">{{ block.caption }}</figcaption>
           </figure>
           <div v-else-if="block.type === 'highlight'" class="blk-highlight">

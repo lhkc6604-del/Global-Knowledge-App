@@ -7,11 +7,15 @@ Page({
     cards: [],
     featured: null,
     today: [],
+    todayLabel: '',
     dataSource: 'mock',
     connected: false,
     loading: true,
   },
   onLoad() {
+    const d = new Date()
+    const todayLabel = `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+    this.setData({ todayLabel })
     this.load()
   },
   onPullDownRefresh() {

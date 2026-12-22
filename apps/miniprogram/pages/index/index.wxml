@@ -34,7 +34,7 @@
       </view>
     </view>
 
-    <view class="sec-head"><text class="sec-title">今日值得了解</text><text class="sec-more">12.22</text></view>
+    <view class="sec-head"><text class="sec-title">今日值得了解</text><text class="sec-more">{{todayLabel}}</text></view>
     <view wx:for="{{today}}" wx:key="id" class="fixed-card" data-id="{{item.id}}" bindtap="onCardTap">
       <view class="fixed-cover" style="background:{{item.accent}}; height:200rpx;">
         <image wx:if="{{item.cover}}" src="{{item.cover}}" mode="aspectFill" />

@@ -13,7 +13,7 @@
     <view class="byline"><text>{{article.date}}</text><text>{{article.readMinutes}} 分钟阅读</text></view>
     <view class="rule"></view>
 
-    <view wx:if="{{article.cover}}" class="cover"><image src="{{article.cover}}" mode="widthFix" /></view>
+    <view wx:if="{{article.cover && !coverFailed}}" class="cover"><image src="{{article.cover}}" mode="widthFix" binderror="onCoverError" /></view>
     <view class="lead">{{article.summary}}</view>
 
     <view class="body-text">
@@ -21,7 +21,8 @@
         <view wx:if="{{item.type === 'paragraph'}}" class="blk-paragraph">{{item.text}}</view>
         <view wx:elif="{{item.type === 'heading'}}" class="blk-heading">{{item.text}}</view>
         <view wx:elif="{{item.type === 'image'}}" class="blk-figure">
-          <image src="{{item.url}}" mode="widthFix" />
+          <image wx:if="{{!item.failed}}" src="{{item.url}}" mode="widthFix" data-index="{{index}}" binderror="onBlockImageError" />
+          <view wx:else class="img-fallback">图片暂不可用，正文内容不受影响</view>
           <view wx:if="{{item.caption}}" class="blk-caption">{{item.caption}}</view>
         </view>
         <view wx:elif="{{item.type === 'highlight'}}" class="blk-highlight">

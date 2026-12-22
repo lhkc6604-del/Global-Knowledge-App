@@ -20,6 +20,7 @@ Page({
     musicOn: false,
     musicBlocked: false,
     musicError: '',
+    coverFailed: false,
     loading: true,
     err: '',
   },
@@ -37,13 +38,14 @@ Page({
 
   async load() {
     this.stopAll()
-    this.setData({ loading: true, err: '', activeIndex: 0, paused: false, finished: false, musicBlocked: false, musicError: '' })
+    this.setData({ loading: true, err: '', activeIndex: 0, paused: false, finished: false, musicBlocked: false, musicError: '', coverFailed: false })
     try {
       const r = await api.article(this.articleId)
       const a = r.data
       const segs = (a.previewSegments || []).map((s) => ({
         ...s,
         visible: false,
+        failed: false,
       }))
       this.setData({
         article: { ...a, sectionLabel: sectionTitle(a.section) },
@@ -173,6 +175,14 @@ Page({
   goReadFull() {
     this.stopAll()
     wx.navigateTo({ url: `/pages/article/article?id=${this.articleId}` })
+  },
+
+  onCoverError() {
+    this.setData({ coverFailed: true })
+  },
+  onSegImageError(e) {
+    const idx = e.currentTarget.dataset.index
+    this.setData({ [`segments[${idx}].failed`]: true })
   },
 
   onHide() { this.stopAll() },

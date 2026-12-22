@@ -18,19 +18,21 @@ Page({
     err: '',
     note: '',
     shareTitle: '',
+    coverFailed: false,
   },
   onLoad(options) {
     this.articleId = options.id
     this.load()
   },
   async load() {
-    this.setData({ loading: true, err: '' })
+    this.setData({ loading: true, err: '', coverFailed: false })
     try {
       const r = await api.article(this.articleId)
       const a = r.data
+      const blocks = (a.bodyBlocks || []).map((b) => ({ ...b, failed: false }))
       this.setData({
         article: { ...a, sectionLabel: sectionTitle(a.section), date: (a.publishedAt || a.updatedAt || '').slice(0, 10) },
-        blocks: a.bodyBlocks || [],
+        blocks,
         sources: a.sources || [],
         saved: favorites.has(this.articleId),
         shareTitle: a.title,
@@ -49,6 +51,14 @@ Page({
       title: this.data.shareTitle || 'Global Knowledge',
       path: `/pages/dynamic/dynamic?id=${this.articleId}`,
     }
+  },
+  onCoverError() {
+    this.setData({ coverFailed: true })
+  },
+  onBlockImageError(e) {
+    const idx = e.currentTarget.dataset.index
+    const key = `blocks[${idx}].failed`
+    this.setData({ [key]: true })
   },
   goBackHome() {
     wx.switchTab({ url: '/pages/index/index' })

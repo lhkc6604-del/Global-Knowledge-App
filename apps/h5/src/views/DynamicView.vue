@@ -25,6 +25,8 @@ const userTookOver = ref(false)
 const reducedMotion = ref(false)
 const scrollArea = ref<HTMLElement | null>(null)
 const segRefs = ref<Array<HTMLElement | null>>([])
+const coverFailed = ref(false)
+const failedSegs = ref<Record<number, boolean>>({})
 let timer: ReturnType<typeof setInterval> | null = null
 let programmaticScroll = false
 
@@ -176,6 +178,8 @@ async function load() {
   userTookOver.value = false
   musicBlocked.value = false
   musicError.value = ''
+  coverFailed.value = false
+  failedSegs.value = {}
   try {
     const r = await api.article(String(route.params.id))
     article.value = r.data
@@ -230,7 +234,13 @@ watch(() => route.params.id, load)
     <div v-else-if="article" ref="scrollArea" class="dynamic-scroll" @scroll="onUserScroll">
       <!-- 主题视觉背景 -->
       <div class="dynamic-hero" :style="{ background: article.accent }">
-        <img v-if="article.cover" :src="article.cover" :alt="article.title" class="dyn-cover" />
+        <img
+          v-if="article.cover && !coverFailed"
+          :src="article.cover"
+          :alt="article.title"
+          class="dyn-cover"
+          @error="coverFailed = true"
+        />
         <div class="dyn-hero-overlay">
           <span class="dyn-issue">{{ sectionTitle }}</span>
           <h1>{{ article.title }}</h1>
@@ -246,7 +256,16 @@ watch(() => route.params.id, load)
           class="dyn-seg"
           :class="{ visible: i <= activeIndex || reducedMotion, current: i === activeIndex && !finished }"
         >
-          <img v-if="seg.type === 'image'" :src="seg.url" :alt="seg.alt || ''" class="dyn-seg-img" />
+          <img
+            v-if="seg.type === 'image' && !failedSegs[i]"
+            :src="seg.url"
+            :alt="seg.alt || ''"
+            class="dyn-seg-img"
+            @error="failedSegs[i] = true"
+          />
+          <div v-else-if="seg.type === 'image'" class="img-fallback" role="img" :aria-label="seg.alt || '图片加载失败'">
+            图片暂不可用，文字展示不受影响
+          </div>
           <p v-else class="dyn-seg-text">{{ seg.text }}</p>
           <div v-if="seg.type === 'image' && seg.caption" class="dyn-seg-caption">{{ seg.caption }}</div>
         </div>

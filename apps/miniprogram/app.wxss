@@ -42,3 +42,4 @@ page {
 .chips { display: flex; flex-wrap: wrap; gap: 14rpx; margin: 20rpx 0; }
 .chip { border: 2rpx solid #e5ded1; background: #fffdf8; border-radius: 999rpx; padding: 12rpx 24rpx; font-size: 24rpx; }
 .chip.active { background: #1c1a17; color: #fffdf8; border-color: #1c1a17; }
+.img-fallback { display: flex; align-items: center; justify-content: center; min-height: 160rpx; padding: 24rpx; border: 2rpx dashed #e5ded1; border-radius: 10rpx; background: #faf7f0; color: #6b655c; font-size: 22rpx; text-align: center; }
