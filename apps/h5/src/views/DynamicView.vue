@@ -8,7 +8,8 @@ import { api } from '../api/client'
  * SPEC B：单篇内容动态展示页（仅点击卡片后进入）
  * - 匀速连续自动滚动（requestAnimationFrame 驱动 scrollTop），文字自然流过，无分段跳段顿挫
  * - 暂停/继续、用户手动接管滚动、明确「阅读全文」入口
- * - 可选背景音乐：默认不有声自动播放；受限时用户首次交互后启动；离页/隐藏停止；加载失败不影响文字
+ * - 背景音乐：从卡片点击进入后随自动滚动一起自动播放；若浏览器拦截有声自动播放，
+ *   则降级为首次任意点击/点提示条后启动；离页/隐藏停止；加载失败不影响文字
  * - 尊重系统减少动态效果偏好；不含任何社交元素或相关推荐
  */
 const route = useRoute()
@@ -207,6 +208,9 @@ async function load() {
     } else {
       startLoop()
     }
+    // 从卡片点击进入后，随自动滚动一起尝试自动播放背景音乐；
+    // 若浏览器拦截有声自动播放，playAudio 会降级为提示用户首次点击开启
+    if (hasAudio.value) playAudio()
   } catch (e) {
     err.value = `内容不存在或未发布：${String(e)}`
     article.value = null
