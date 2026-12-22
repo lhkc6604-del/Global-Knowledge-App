@@ -1,0 +1,16 @@
+{
+  "description": "Global Knowledge App 微信小程序工程骨架",
+  "packOptions": { "ignore": [], "include": [] },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true
+  },
+  "compileType": "miniprogram",
+  "libVersion": "3.1.0",
+  "appid": "touristappid",
+  "projectname": "global-knowledge-app",
+  "condition": {}
+}

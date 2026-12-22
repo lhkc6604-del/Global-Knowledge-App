@@ -1,0 +1,24 @@
+{
+  "name": "global-knowledge-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Global Knowledge App — H5 演示站 / Web 管理后台 / 微信小程序 / 服务端 monorepo",
+  "workspaces": [
+    "packages/*",
+    "apps/h5",
+    "apps/admin",
+    "apps/server"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w @gka/server",
+    "dev:h5": "npm run dev -w @gka/h5",
+    "dev:admin": "npm run dev -w @gka/admin",
+    "build": "npm run build -w @gka/shared && npm run build -w @gka/server && npm run build -w @gka/h5 && npm run build -w @gka/admin",
+    "lint": "npm run lint -w @gka/h5 && npm run lint -w @gka/admin && npm run lint -w @gka/server",
+    "typecheck": "npm run typecheck -w @gka/shared && npm run typecheck -w @gka/h5 && npm run typecheck -w @gka/admin && npm run typecheck -w @gka/server",
+    "test": "npm run test -w @gka/shared && npm run test -w @gka/server"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

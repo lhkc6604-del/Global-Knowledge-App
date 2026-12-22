@@ -1,0 +1,15 @@
+<view class="pad">
+  <view style="display:flex; justify-content:space-between; align-items:center;">
+    <view class="title">Global Knowledge</view>
+    <text class="badge">{{ connected ? 'API 已连接' : '本地 mock' }} · {{ dataSource }}</text>
+  </view>
+  <view class="card" style="margin-top:24rpx;">
+    <view style="font-size:30rpx; font-weight:700;">首页精选（占位）</view>
+    <view class="sub">此为微信小程序工程骨架演示，内容待产品确认。</view>
+  </view>
+  <view style="font-size:28rpx; font-weight:700; margin:28rpx 0 16rpx;">内容板块</view>
+  <view class="card" wx:for="{{sections}}" wx:key="key">
+    <view style="font-size:28rpx; font-weight:700;">{{item.title}}</view>
+    <view class="sub">{{item.subtitle}}</view>
+  </view>
+</view>

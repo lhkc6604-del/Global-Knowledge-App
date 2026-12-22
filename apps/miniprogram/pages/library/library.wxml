@@ -1,0 +1,4 @@
+<view class="pad">
+  <view class="title">{{title}}</view>
+  <view class="card" style="margin-top:24rpx;"><view class="sub">微信小程序骨架占位页，功能待产品确认后实现。</view></view>
+</view>

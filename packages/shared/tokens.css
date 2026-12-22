@@ -1,0 +1,13 @@
+:root {
+  --gka-bg: #f7f8fa;
+  --gka-surface: #ffffff;
+  --gka-text: #1f2430;
+  --gka-text-muted: #6b7280;
+  --gka-border: #e5e7eb;
+  --gka-primary: #3b5bdb;
+  --gka-primary-soft: #edf2ff;
+  --gka-radius-sm: 8px;
+  --gka-radius-md: 12px;
+  --gka-radius-lg: 16px;
+  --gka-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}

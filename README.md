@@ -16,3 +16,18 @@
 - 每个可演示阶段都要提供启动方式、测试结果、截图或录屏证据（如可行）。
 - 不得把未实现的功能标记为完成；不得伪造测试结果。
 - 高影响产品决策列为 Blocked，写明选项、利弊、推荐方案和影响，等待产品负责人拍板。
+
+## 第一阶段骨架（Issue #1）
+
+架构说明见 `ARCHITECTURE.md`，本地启动、测试与验收矩阵见 `docs/DEVELOPMENT.md`。
+
+```bash
+npm install
+npm run build -w @gka/shared
+npm run dev:server   # 3001  服务端
+npm run dev:h5       # 5173  H5 演示站
+npm run dev:admin    # 5174  管理后台
+```
+
+检查命令：`npm run typecheck`、`npm run test`、`npm run build`。演示账号 `admin / change-me`（仅本地模拟鉴权）。所有内容均为显式标注的模拟数据，非正式视觉规范。
+
