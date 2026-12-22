@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { MOCK_SECTIONS, type Article } from '@gka/shared'
 import { api } from '../api/client'
 import { useFavorites } from '../favorites'
+import { reportEvent } from '../events'
+import AudioPlayerBar from '../components/AudioPlayerBar.vue'
 
 /**
  * SPEC C：完整文章阅读页（由动态展示页「阅读全文」进入）
@@ -12,6 +14,7 @@ import { useFavorites } from '../favorites'
  * - 底部操作仅有「收藏」「分享」；无作者/关注/点赞/评论/粉丝等社交元素
  */
 const route = useRoute()
+const router = useRouter()
 const { has, toggle, note } = useFavorites()
 const article = ref<Article | null>(null)
 const loading = ref(true)
@@ -19,6 +22,17 @@ const err = ref('')
 const shareNote = ref('')
 const imgFailed = ref(false)
 const failedImages = ref<Record<number, boolean>>({})
+/** 第五阶段：正文段落朗读高亮下标（-1 表示无朗读） */
+const highlightIndex = ref(-1)
+const player = ref<InstanceType<typeof AudioPlayerBar> | null>(null)
+
+function onHighlight(i: number) { highlightIndex.value = i }
+function onNoAudio() {
+  shareNote.value = '语音尚未就绪，请稍后重试；图文阅读不受影响'
+}
+const audioReading = computed(() => article.value?.audioReading || null)
+/** 展示形式：普通图文由卡片直达；动态图文通常由动态页「阅读全文」进入 */
+const displayMode = computed(() => article.value?.displayMode || 'standard_article')
 
 async function load() {
   loading.value = true
@@ -26,9 +40,11 @@ async function load() {
   shareNote.value = ''
   imgFailed.value = false
   failedImages.value = {}
+  highlightIndex.value = -1
   try {
     const d = await api.article(String(route.params.id))
     article.value = d.data
+    reportEvent('read', d.data.id)
   } catch (e) {
     err.value = `文章不存在或未发布：${String(e)}`
     article.value = null
@@ -38,6 +54,8 @@ async function load() {
 }
 onMounted(load)
 watch(() => route.params.id, load)
+/** 离开文章页停止朗读、释放资源，不自动发声 */
+onBeforeUnmount(() => player.value?.close())
 
 const sectionTitle = computed(() => MOCK_SECTIONS.find((s) => s.key === article.value?.section)?.title)
 const sourceUrl = computed(() => article.value?.sourceInfo?.url || '')
@@ -53,12 +71,19 @@ async function share() {
       // 用户取消或平台不支持，降级为复制链接
     }
   }
+  if (article.value) reportEvent('share', article.value.id)
   try {
     await navigator.clipboard.writeText(url)
     shareNote.value = '链接已复制，可粘贴分享'
   } catch {
     shareNote.value = '请从地址栏复制当前链接分享'
   }
+}
+
+function onFavoriteToggle() {
+  if (!article.value) return
+  const nowSaved = toggle(article.value.id)
+  reportEvent(nowSaved ? 'favorite' : 'unfavorite', article.value.id)
 }
 </script>
 
@@ -84,11 +109,14 @@ async function share() {
       </div>
       <p class="lead">{{ article.summary }}</p>
 
-      <!-- 结构化图文混排正文 -->
-      <div class="body-text">
+      <!-- 第五阶段：听文章入口（标题/导读之后、正文之前） -->
+      <AudioPlayerBar ref="player" :reading="audioReading" :blocks="article.bodyBlocks" @highlight="onHighlight" @no-audio="onNoAudio" />
+
+      <!-- 结构化图文混排正文；信息图表为正文内容块 -->
+      <div class="body-text" :class="{ 'with-player': highlightIndex >= 0 }">
         <template v-for="(block, i) in article.bodyBlocks" :key="i">
-          <p v-if="block.type === 'paragraph'" class="blk-paragraph">{{ block.text }}</p>
-          <h2 v-else-if="block.type === 'heading'" class="blk-heading">{{ block.text }}</h2>
+          <p v-if="block.type === 'paragraph'" class="blk-paragraph" :class="{ 'reading-active': highlightIndex === i }">{{ block.text }}</p>
+          <h2 v-else-if="block.type === 'heading'" class="blk-heading" :class="{ 'reading-active': highlightIndex === i }">{{ block.text }}</h2>
           <figure v-else-if="block.type === 'image'" class="blk-figure">
             <img
               v-if="!failedImages[i]"
@@ -121,6 +149,24 @@ async function share() {
             <a v-if="block.url" :href="block.url" target="_blank" rel="noopener noreferrer">{{ block.text }}</a>
             <span v-else>{{ block.text }}</span>
           </div>
+          <!-- 信息图表：正文基础内容块，非独立媒介；渲染数据表并标注口径/单位/时间范围/来源 -->
+          <figure v-else-if="block.type === 'chart'" class="blk-chart" :class="{ 'reading-active': highlightIndex === i }">
+            <figcaption v-if="block.title" class="blk-chart-title">{{ block.title }}</figcaption>
+            <div class="blk-chart-meta">
+              <span v-if="block.unit">单位：{{ block.unit }}</span>
+              <span v-if="block.timeRange">时间范围：{{ block.timeRange }}</span>
+              <span v-if="block.caliber">口径：{{ block.caliber }}</span>
+            </div>
+            <img v-if="block.imageUrl" :src="block.imageUrl" :alt="block.altText || block.title || '信息图表'" class="blk-chart-img" />
+            <table v-else class="blk-chart-table">
+              <thead><tr><th>维度</th><th>数值</th></tr></thead>
+              <tbody>
+                <tr v-for="(row, ri) in block.data" :key="ri"><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
+              </tbody>
+            </table>
+            <p class="blk-chart-source">数据来源：{{ block.sourceNote }}</p>
+            <p v-if="block.note" class="blk-chart-note">{{ block.note }}</p>
+          </figure>
         </template>
       </div>
 
@@ -154,7 +200,7 @@ async function share() {
 
     <!-- 底部固定操作区：仅「收藏」「分享」 -->
     <div v-if="article" class="read-actions">
-      <button class="read-act" :class="{ saved: has(article.id) }" @click="toggle(article.id)">
+      <button class="read-act" :class="{ saved: has(article.id) }" @click="onFavoriteToggle">
         {{ has(article.id) ? '★ 已收藏' : '☆ 收藏' }}
       </button>
       <button class="read-act" @click="share">↗ 分享</button>

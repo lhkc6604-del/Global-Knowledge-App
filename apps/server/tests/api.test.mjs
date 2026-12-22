@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../dist/app.js'
+import { createStore } from '../dist/data/store.js'
 import { loadConfig } from '../dist/config.js'
 
-const cfg = loadConfig({ DATA_SOURCE: 'mock' })
-// 每个测试文件为独立进程，createApp 默认创建独立内存 store
-const app = createApp(cfg)
+const cfg = loadConfig({ DATA_SOURCE: 'mock', SYNC_DELAY_MS: '0' })
+// 第五阶段：测试环境同步延迟设为 0，发布即同步；60 秒延迟语义由 stage5.test.mjs 单独验证
+const app = createApp(cfg, createStore({ syncDelayMs: 0 }))
 const server = app.listen(0)
 const base = `http://127.0.0.1:${server.address().port}`
 
@@ -26,6 +27,10 @@ async function post(path, payload = {}, headers = ADMIN) {
   return { status: res.status, body: await res.json() }
 }
 
+async function voice(id) {
+  return post(`/api/admin/articles/${id}/voice/generate`, {}, ADMIN)
+}
+
 async function put(path, payload = {}, headers = EDITOR) {
   const res = await fetch(base + path, {
     method: 'PUT', headers, body: JSON.stringify(payload),
@@ -37,6 +42,7 @@ function sampleInput(overrides = {}) {
   return {
     title: '【示例】端到端测试文章',
     summary: '用于验证发布闭环的模拟摘要',
+    displayMode: 'dynamic_article',
     section: 'behind',
     tags: ['示例', '测试'],
     readMinutes: 6,
@@ -150,6 +156,7 @@ test('端到端：创建 → 提交审核 → 审核通过 → 公开可见 → 
   const id = created.body.data.id
 
   assert.equal((await post(`/api/admin/articles/${id}/submit`, {}, EDITOR)).status, 200)
+  assert.equal((await voice(id)).body.data.status, 'ready')
   const approved = await post(`/api/admin/articles/${id}/approve`, {}, ADMIN)
   assert.equal(approved.status, 200)
   assert.equal(approved.body.data.status, 'published')
@@ -240,6 +247,8 @@ test('【关键】未授权背景音乐不得发布（SPEC 第3节/第7节）', 
   assert.equal(created.status, 200)
   const id = created.body.data.id
   assert.equal((await post(`/api/admin/articles/${id}/submit`, {}, EDITOR)).status, 200)
+  // 先生成语音，隔离出音频授权门禁单独验证
+  assert.equal((await voice(id)).body.data.status, 'ready')
 
   const blocked = await post(`/api/admin/articles/${id}/approve`, {}, ADMIN)
   assert.equal(blocked.status, 422)
@@ -258,6 +267,7 @@ test('【关键】未授权背景音乐不得发布（SPEC 第3节/第7节）', 
     },
   }), EDITOR)
   assert.equal((await post(`/api/admin/articles/${id}/submit`, {}, EDITOR)).status, 200)
+  assert.equal((await voice(id)).body.data.status, 'ready')
   const approved = await post(`/api/admin/articles/${id}/approve`, {}, ADMIN)
   assert.equal(approved.status, 200)
   assert.equal(approved.body.data.status, 'published')

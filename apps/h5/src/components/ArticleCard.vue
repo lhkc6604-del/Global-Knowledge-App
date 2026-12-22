@@ -6,10 +6,15 @@ import { MOCK_SECTIONS, type Article } from '@gka/shared'
  * SPEC A：信息流固定内容卡片（静态预览）
  * - 封面/主视觉 + 标题 + 真实正文节选 + 板块标签
  * - 保持静态：不自动滚动文字、不自动切换、不播放音乐
- * - 点击卡片主体进入该篇动态展示页 /dynamic/:id
+ * - 第五阶段：按 displayMode 分流——普通图文直达 /article/:id，动态图文进 /dynamic/:id
  * - 不含作者头像/昵称/关注/粉丝/点赞/评论等社交元素
  */
 const props = defineProps<{ article: Article; index?: number }>()
+/** 展示形式分流：普通图文直达完整阅读页；动态图文进动态展示页 */
+const target = computed(() => props.article.displayMode === 'standard_article'
+  ? `/article/${props.article.id}`
+  : `/dynamic/${props.article.id}`)
+const modeLabel = computed(() => props.article.displayMode === 'standard_article' ? '图文' : '动态')
 
 const sectionTitle = computed(() =>
   MOCK_SECTIONS.find((s) => s.key === props.article.section)?.title || '',
@@ -25,14 +30,14 @@ const showCoverImg = computed(() => Boolean(props.article.cover) && !imgFailed.v
 </script>
 
 <template>
-  <RouterLink :to="`/dynamic/${article.id}`" class="fixed-card">
+  <RouterLink :to="target" class="fixed-card">
     <div class="fixed-card-cover" :style="{ background: article.accent }">
       <img v-if="showCoverImg" :src="article.cover" :alt="article.title" @error="imgFailed = true" />
       <div v-else class="cover-art" aria-hidden="true">
         <span class="cover-num">{{ String(index ?? 0).padStart(2, '0') }}</span>
         <span class="cover-mark">G·K</span>
       </div>
-      <span class="cover-tag">{{ sectionTitle }}</span>
+      <span class="cover-tag">{{ sectionTitle }} · {{ modeLabel }}</span>
     </div>
     <div class="fixed-card-body">
       <h3 class="fixed-card-title">{{ article.title }}</h3>

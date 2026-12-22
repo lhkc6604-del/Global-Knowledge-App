@@ -8,6 +8,8 @@ import {
   type ArticleSourceRef,
   type BackgroundAudio,
   type BodyBlock,
+  type ChartType,
+  type DisplayMode,
   type PreviewSegment,
   type SectionKey,
 } from '@gka/shared'
@@ -23,6 +25,10 @@ export type ErrorCode =
   | 'INVALID_TRANSITION'
   | 'REASON_REQUIRED'
   | 'AUDIO_LICENSE_REQUIRED'
+  | 'INVALID_AUDIO_FILE'
+  | 'PUBLISH_GATE_FAILED'
+  | 'VOICE_NOT_READY'
+  | 'TTS_UNAVAILABLE'
 
 export class AppError extends Error {
   constructor(
@@ -38,7 +44,9 @@ export class AppError extends Error {
 const SECTION_KEYS: SectionKey[] = ['world', 'worth', 'behind', 'angle']
 const ACTIONS: TransitionAction[] = ['submit', 'approve', 'reject', 'withdraw']
 const ACCENTS = ['#8c3b2b', '#3d5a4c', '#7a5a2e', '#4c4668']
-const BLOCK_TYPES = ['paragraph', 'heading', 'image', 'highlight', 'quote', 'data', 'source']
+const BLOCK_TYPES = ['paragraph', 'heading', 'image', 'highlight', 'quote', 'data', 'source', 'chart']
+const DISPLAY_MODES: DisplayMode[] = ['standard_article', 'dynamic_article']
+const CHART_TYPES: ChartType[] = ['bar', 'line', 'pie', 'map', 'timeline', 'flow', 'compare']
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : ''
@@ -140,6 +148,41 @@ function validateBodyBlocks(raw: unknown): BodyBlock[] {
         if (text.length < 1 || text.length > 1000) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 条来源引用过长或为空`)
         return { type: 'source' as const, text, ...(str(b.url) && isHttpOrStaticPath(str(b.url)) ? { url: str(b.url) } : {}) }
       }
+      case 'chart': {
+        const chartType = str(b.chartType) as ChartType
+        if (!CHART_TYPES.includes(chartType)) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表类型不支持`)
+        const sourceNote = str(b.sourceNote)
+        const altText = str(b.altText)
+        if (!sourceNote || sourceNote.length > 300) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表须填写数据来源说明`)
+        if (!altText || altText.length > 1000) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表须填写朗读文字替代描述`)
+        const imageUrl = str(b.imageUrl)
+        if (imageUrl && !isHttpOrStaticPath(imageUrl)) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表图片 URL 非法`)
+        const data = Array.isArray(b.data)
+          ? b.data.map((x) => {
+              const r = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
+              const label = str(r.label)
+              const value = typeof r.value === 'number' && Number.isFinite(r.value) ? r.value : str(r.value)
+              return { label, value }
+            }).filter((x) => x.label && (x.value !== '' && x.value !== null)).slice(0, 50)
+          : []
+        // 后台「图片与图表」以上传图表图片为主：图片化图表允许结构化 data 为空；否则至少需 1 行数据
+        if (!imageUrl && !data.length) {
+          throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表须上传图表图片或至少填写 1 行数据`)
+        }
+        return {
+          type: 'chart' as const,
+          chartType,
+          ...(str(b.title) ? { title: str(b.title) } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
+          data,
+          ...(str(b.caliber) ? { caliber: str(b.caliber) } : {}),
+          ...(str(b.unit) ? { unit: str(b.unit) } : {}),
+          ...(str(b.timeRange) ? { timeRange: str(b.timeRange) } : {}),
+          sourceNote,
+          altText,
+          ...(str(b.note) ? { note: str(b.note) } : {}),
+        }
+      }
       default:
         throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 块类型不支持`)
     }
@@ -196,6 +239,8 @@ export function blocksToPlainText(blocks: BodyBlock[]): string {
         return [b.title, ...b.items.map((x) => `${x.label} ${x.value}`), b.note].filter(Boolean).join(' ')
       case 'image':
         return [b.alt, b.caption].filter(Boolean).join(' ')
+      case 'chart':
+        return [b.title, b.altText, b.sourceNote].filter(Boolean).join(' ')
     }
   }).filter(Boolean).join('\n')
 }
@@ -207,6 +252,7 @@ export function validateArticleInput(raw: unknown): ArticleInput {
   const b = raw as Record<string, unknown>
   const title = str(b.title)
   const summary = str(b.summary)
+  const displayMode = str(b.displayMode) as DisplayMode
   const section = str(b.section) as SectionKey
   const tags = Array.isArray(b.tags)
     ? b.tags.map((t) => str(t)).filter(Boolean).slice(0, 12)
@@ -224,6 +270,9 @@ export function validateArticleInput(raw: unknown): ArticleInput {
   }
   if (summary.length < 2 || summary.length > 400) {
     throw new AppError(400, 'VALIDATION_ERROR', '卡片摘要/导读需为 2~400 个字符')
+  }
+  if (!DISPLAY_MODES.includes(displayMode)) {
+    throw new AppError(400, 'VALIDATION_ERROR', '展示形式必须且仅选一项：普通图文(standard_article) 或 动态图文(dynamic_article)')
   }
   if (!SECTION_KEYS.includes(section)) {
     throw new AppError(400, 'VALIDATION_ERROR', '所属板块不合法')
@@ -256,6 +305,7 @@ export function validateArticleInput(raw: unknown): ArticleInput {
     previewSegments,
     bodyBlocks,
     sources,
+    displayMode,
     ...(backgroundAudio ? { backgroundAudio } : {}),
     section,
     tags,
@@ -272,6 +322,32 @@ export function validateArticleInput(raw: unknown): ArticleInput {
 export function assertAudioPublishable(audio: BackgroundAudio | undefined): void {
   const err = audioPublishError(audio)
   if (err) throw new AppError(422, 'AUDIO_LICENSE_REQUIRED', err)
+}
+
+/** 第五阶段发布门禁（决策 B/C）：展示形式内容完整 + AI 语音就绪且版本一致 */
+export function assertPublishable(article: {
+  displayMode: DisplayMode
+  previewSegments: PreviewSegment[]
+  bodyBlocks: BodyBlock[]
+  sources: ArticleSourceRef[]
+  contentHash: string
+  audioReading: { status: string; contentHash: string }
+  backgroundAudio?: BackgroundAudio
+}): void {
+  const failures: string[] = []
+  if (article.displayMode === 'dynamic_article' && !article.previewSegments.some((s) => s.type === 'text')) {
+    failures.push('动态图文缺少动态预览文字段落')
+  }
+  if (article.displayMode === 'standard_article' && !article.bodyBlocks.some((b) => b.type === 'paragraph')) {
+    failures.push('普通图文缺少正文段落')
+  }
+  if (!article.bodyBlocks.length) failures.push('正文内容为空')
+  if (article.audioReading.status !== 'ready') failures.push(`AI 语音未就绪（当前：${article.audioReading.status}）`)
+  else if (article.audioReading.contentHash !== article.contentHash) failures.push('AI 语音版本与正文不一致，须重新生成')
+  if (failures.length) {
+    throw new AppError(422, 'PUBLISH_GATE_FAILED', `发布门禁未通过：${failures.join('；')}`)
+  }
+  assertAudioPublishable(article.backgroundAudio)
 }
 
 export function parseAction(raw: unknown): TransitionAction {
