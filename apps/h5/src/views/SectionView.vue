@@ -3,6 +3,7 @@ import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { MOCK_SECTIONS, type Article, type SectionKey } from '@gka/shared'
 import { api } from '../api/client'
+import ArticleCard from '../components/ArticleCard.vue'
 
 const route = useRoute()
 const list = ref<Article[]>([])
@@ -35,10 +36,6 @@ onMounted(load)
     <div v-if="err" class="state-box">{{ err }} <button class="btn btn-ghost" style="margin-top:8px;" @click="load">重试</button></div>
     <div v-else-if="loading" class="state-box">加载中…</div>
     <div v-else-if="!list.length" class="state-box">该板块暂无已发布内容。</div>
-    <RouterLink v-for="a in list" :key="a.id" :to="`/article/${a.id}`" class="card article-card">
-      <h4>{{ a.title }}</h4>
-      <p>{{ a.summary }}</p>
-      <div class="meta">{{ a.readMinutes }} 分钟 · {{ a.source }} · {{ (a.publishedAt || '').slice(0, 10) }}</div>
-    </RouterLink>
+    <ArticleCard v-for="(a, i) in list" :key="a.id" :article="a" :index="i" />
   </div>
 </template>

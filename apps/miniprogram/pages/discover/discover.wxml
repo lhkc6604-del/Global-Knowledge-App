@@ -1,4 +1,25 @@
 <view class="pad">
-  <view class="title">{{title}}</view>
-  <view class="card" style="margin-top:24rpx;"><view class="sub">微信小程序骨架占位页，功能待产品确认后实现。</view></view>
+  <view class="masthead">
+    <text class="issue">DISCOVER · 发现</text>
+    <view class="brand">发现</view>
+  </view>
+  <view class="chips">
+    <view class="chip {{filter === 'all' ? 'active' : ''}}" data-key="all" bindtap="setFilter">全部</view>
+    <view wx:for="{{sections}}" wx:key="key" class="chip {{filter === item.key ? 'active' : ''}}" data-key="{{item.key}}" bindtap="setFilter">{{item.title}}</view>
+  </view>
+  <view class="sub">共 {{total}} 篇已发布内容 · 卡片为静态预览</view>
+  <view wx:if="{{loading}}" class="state-box">加载中…</view>
+  <view wx:elif="{{!cards.length}}" class="state-box">该分类暂无已发布内容。</view>
+  <view wx:for="{{cards}}" wx:key="id" class="fixed-card" data-id="{{item.id}}" bindtap="onCardTap">
+    <view class="fixed-cover" style="background:{{item.accent}};">
+      <image wx:if="{{item.cover}}" src="{{item.cover}}" mode="aspectFill" />
+      <text wx:else class="cover-num">{{item.num}}</text>
+      <text class="cover-tag">{{item.sectionTitle}}</text>
+    </view>
+    <view class="fixed-body">
+      <view class="fixed-title">{{item.title}}</view>
+      <view class="fixed-excerpt">{{item.excerpt}}</view>
+      <view class="fixed-foot"><text>{{item.readMinutes}} 分钟阅读</text><text class="enter-hint">点击阅读 →</text></view>
+    </view>
+  </view>
 </view>

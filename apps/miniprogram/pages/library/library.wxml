@@ -1,4 +1,22 @@
 <view class="pad">
-  <view class="title">{{title}}</view>
-  <view class="card" style="margin-top:24rpx;"><view class="sub">微信小程序骨架占位页，功能待产品确认后实现。</view></view>
+  <view class="masthead">
+    <text class="issue">MY LIBRARY · 我的知识库</text>
+    <view class="brand">知识库</view>
+    <view class="tagline">收藏 · 沉淀 · 主题整理</view>
+  </view>
+  <view class="sub" style="margin-top:20rpx;">{{note}}</view>
+  <view class="sec-head"><text class="sec-title">收藏的内容</text><text class="sec-more">{{cards.length}} 篇</text></view>
+  <view wx:if="{{loading}}" class="state-box">加载中…</view>
+  <view wx:elif="{{!cards.length}}" class="state-box">还没有收藏内容，在文章底部点击「收藏」即可沉淀。</view>
+  <view wx:for="{{cards}}" wx:key="id" class="fixed-card" data-id="{{item.id}}" bindtap="onCardTap">
+    <view class="fixed-body">
+      <view class="fixed-title">{{item.title}}</view>
+      <view class="fixed-excerpt">{{item.excerpt}}</view>
+      <view class="fixed-foot">
+        <text>{{item.sectionTitle}} · {{item.readMinutes}} 分钟</text>
+        <text class="sec-more" data-id="{{item.id}}" catchtap="removeFavorite">取消收藏</text>
+      </view>
+    </view>
+  </view>
+  <view wx:if="{{missingCount > 0}}" class="state-box">另有 {{missingCount}} 条收藏已不在公开内容中（可能已撤回），故不展示。</view>
 </view>

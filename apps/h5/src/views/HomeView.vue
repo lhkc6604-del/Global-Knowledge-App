@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { MOCK_SECTIONS, type Article, type SectionMeta } from '@gka/shared'
 import { api } from '../api/client'
+import ArticleCard from '../components/ArticleCard.vue'
 
 const router = useRouter()
 const sections = ref<SectionMeta[]>(MOCK_SECTIONS)
@@ -32,7 +33,6 @@ onMounted(load)
 
 const featured = computed(() => articles.value.find((a) => a.isFeatured) || articles.value[0])
 const today = computed(() => articles.value.filter((a) => a.isTodayBrief))
-const sectionTitle = (key: Article['section']) => sections.value.find((s) => s.key === key)?.title || ''
 </script>
 
 <template>
@@ -59,15 +59,7 @@ const sectionTitle = (key: Article['section']) => sections.value.find((s) => s.k
 
     <template v-else-if="!err">
       <div class="sec-head"><h2>首页精选</h2><span class="more" @click="router.push('/discover')">全部内容 ↗</span></div>
-      <RouterLink v-if="featured" :to="`/article/${featured.id}`" class="hero">
-        <div class="hero-band" :style="{ background: featured.accent }"></div>
-        <div class="hero-body">
-          <div class="kicker">{{ sectionTitle(featured.section) }} · 精选</div>
-          <h3>{{ featured.title }}</h3>
-          <p class="hero-summary">{{ featured.summary }}</p>
-          <div class="meta">{{ featured.readMinutes }} 分钟阅读 · {{ featured.source }}</div>
-        </div>
-      </RouterLink>
+      <ArticleCard v-if="featured" :article="featured" :index="0" />
 
       <div class="sec-head"><h2>内容板块</h2><span class="more">04</span></div>
       <div class="grid2">
@@ -80,16 +72,9 @@ const sectionTitle = (key: Article['section']) => sections.value.find((s) => s.k
 
       <div class="sec-head"><h2>今日值得了解</h2><span class="more">12.22</span></div>
       <div v-if="!today.length" class="state-box">今日暂无精选速览。</div>
-      <RouterLink v-for="a in today" :key="a.id" :to="`/article/${a.id}`" class="brief">
-        <span class="dot" />
-        <div class="body">
-          <h4>{{ a.title }}</h4>
-          <div class="m">{{ sectionTitle(a.section) }} · {{ a.readMinutes }} 分钟</div>
-        </div>
-        <span class="arrow">↗</span>
-      </RouterLink>
+      <ArticleCard v-for="(a, i) in today" :key="a.id" :article="a" :index="i + 1" />
     </template>
 
-    <p class="footnote">当前为暂定 B「艺术编辑风」探索版，视觉未最终定稿；全部内容为显式标注的模拟数据。</p>
+    <p class="footnote">当前为暂定 B「艺术编辑风」探索版，视觉未最终定稿；全部内容为显式标注的模拟数据。卡片为静态预览，点击后进入动态展示。</p>
   </div>
 </template>

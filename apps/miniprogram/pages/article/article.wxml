@@ -1,0 +1,68 @@
+<view class="pad read-page">
+  <view class="read-top">
+    <text class="sec-more" bindtap="goBackHome">← 返回首页</text>
+    <text class="read-mode-tag">完整阅读</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="state-box">加载中…</view>
+  <view wx:elif="{{err}}" class="state-box">{{err}}</view>
+
+  <block wx:elif="{{article}}">
+    <view class="kicker">{{article.sectionLabel}} · 已发布</view>
+    <view class="read-title">{{article.title}}</view>
+    <view class="byline"><text>{{article.date}}</text><text>{{article.readMinutes}} 分钟阅读</text></view>
+    <view class="rule"></view>
+
+    <view wx:if="{{article.cover}}" class="cover"><image src="{{article.cover}}" mode="widthFix" /></view>
+    <view class="lead">{{article.summary}}</view>
+
+    <view class="body-text">
+      <block wx:for="{{blocks}}" wx:key="index">
+        <view wx:if="{{item.type === 'paragraph'}}" class="blk-paragraph">{{item.text}}</view>
+        <view wx:elif="{{item.type === 'heading'}}" class="blk-heading">{{item.text}}</view>
+        <view wx:elif="{{item.type === 'image'}}" class="blk-figure">
+          <image src="{{item.url}}" mode="widthFix" />
+          <view wx:if="{{item.caption}}" class="blk-caption">{{item.caption}}</view>
+        </view>
+        <view wx:elif="{{item.type === 'highlight'}}" class="blk-highlight">
+          <view wx:if="{{item.title}}" class="blk-hl-title">{{item.title}}</view>
+          <view>{{item.text}}</view>
+        </view>
+        <view wx:elif="{{item.type === 'quote'}}" class="blk-quote">
+          <view>{{item.text}}</view>
+          <view wx:if="{{item.attribution}}" class="blk-attribution">— {{item.attribution}}</view>
+        </view>
+        <view wx:elif="{{item.type === 'data'}}" class="blk-data">
+          <view wx:if="{{item.title}}" class="blk-data-title">{{item.title}}</view>
+          <view wx:for="{{item.items}}" wx:for-item="d" wx:key="index" class="blk-data-row">
+            <text>{{d.label}}</text><text class="blk-data-val">{{d.value}}</text>
+          </view>
+          <view wx:if="{{item.note}}" class="blk-data-note">{{item.note}}</view>
+        </view>
+        <view wx:elif="{{item.type === 'source'}}" class="blk-source">{{item.text}}</view>
+      </block>
+    </view>
+
+    <view class="source-box">
+      <view class="source-title">信息来源与参考资料</view>
+      <view wx:for="{{sources}}" wx:key="index" class="ref-item">
+        <text class="ref-num">0{{index + 1}}</text>
+        <view><view>{{item.label}}</view><view wx:if="{{item.note}}" class="ref-note">{{item.note}}</view></view>
+      </view>
+      <view class="source-meta">
+        <view class="source-row"><text>来源名称</text><text>{{article.sourceInfo.name}}</text></view>
+        <view class="source-row"><text>版权/授权备注</text><text>{{article.sourceInfo.copyrightNote}}</text></view>
+      </view>
+      <view class="sub" style="margin-top:12rpx;">本条为显式标注的模拟内容，非真实资讯或授权转载。</view>
+    </view>
+
+    <view class="article-end">— 文章结束 —</view>
+
+    <!-- 底部操作：仅收藏、分享 -->
+    <view class="read-actions">
+      <button class="read-act {{saved ? 'saved' : ''}}" bindtap="toggleFavorite">{{saved ? '★ 已收藏' : '☆ 收藏'}}</button>
+      <button class="read-act" open-type="share">↗ 分享</button>
+    </view>
+    <view wx:if="{{note}}" class="read-action-note">{{note}}</view>
+  </block>
+</view>

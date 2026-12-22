@@ -3,18 +3,21 @@
     "pages/index/index",
     "pages/discover/discover",
     "pages/library/library",
-    "pages/profile/profile"
+    "pages/profile/profile",
+    "pages/dynamic/dynamic",
+    "pages/article/article",
+    "pages/section/section"
   ],
   "window": {
     "navigationBarTitleText": "Global Knowledge",
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "#faf7f0",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f7f8fa"
+    "backgroundColor": "#faf7f0"
   },
   "tabBar": {
-    "color": "#6b7280",
-    "selectedColor": "#3b5bdb",
-    "backgroundColor": "#ffffff",
+    "color": "#6b655c",
+    "selectedColor": "#b23a2b",
+    "backgroundColor": "#fffdf8",
     "list": [
       { "pagePath": "pages/index/index", "text": "首页" },
       { "pagePath": "pages/discover/discover", "text": "发现" },

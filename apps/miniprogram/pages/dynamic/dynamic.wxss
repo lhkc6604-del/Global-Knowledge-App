@@ -1,0 +1,26 @@
+.dyn-page { height: 100vh; display: flex; flex-direction: column; background: #171512; color: #f6f2ea; }
+.dyn-top { height: 96rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 28rpx; border-bottom: 2rpx solid rgba(255,255,255,.12); }
+.dyn-back { font-size: 26rpx; padding: 16rpx 0; }
+.dyn-kicker { font-size: 22rpx; color: rgba(246,242,234,.7); }
+.dyn-state { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 26rpx; color: rgba(246,242,234,.7); }
+.dyn-scroll { flex: 1; min-height: 0; }
+.dyn-hero { position: relative; min-height: 520rpx; display: flex; align-items: flex-end; overflow: hidden; }
+.dyn-cover { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: .55; }
+.dyn-hero-overlay { position: relative; width: 100%; padding: 44rpx 40rpx 48rpx; background: linear-gradient(to top, rgba(23,21,18,.94), rgba(23,21,18,.15)); }
+.dyn-issue { font-size: 20rpx; letter-spacing: 2rpx; color: rgba(246,242,234,.75); }
+.dyn-title { font-family: Georgia, "Songti SC", serif; font-size: 44rpx; line-height: 1.4; margin-top: 16rpx; }
+.dyn-segments { padding: 20rpx 44rpx 60rpx; }
+.dyn-seg { min-height: 240rpx; display: flex; flex-direction: column; justify-content: center; padding: 40rpx 0; opacity: .18; transform: translateY(28rpx); transition: opacity .8s ease, transform .8s ease; }
+.dyn-seg.visible { opacity: 1; transform: translateY(0); }
+.dyn-seg-text { font-family: Georgia, "Songti SC", serif; font-size: 36rpx; line-height: 1.8; }
+.dyn-seg-img { width: 100%; border-radius: 8rpx; }
+.dyn-seg-caption { font-size: 22rpx; color: rgba(246,242,234,.6); margin-top: 12rpx; text-align: center; }
+.dyn-end { text-align: center; padding: 48rpx 0 20rpx; }
+.dyn-end-line { width: 72rpx; height: 2rpx; background: rgba(246,242,234,.35); margin: 0 auto 28rpx; }
+.dyn-end-text { font-size: 22rpx; color: rgba(246,242,234,.6); }
+.dyn-read-btn { margin-top: 28rpx; background: #b23a2b; color: #fff; border: none; border-radius: 8rpx; font-size: 26rpx; font-weight: 700; padding: 20rpx 40rpx; }
+.dyn-controls { flex-shrink: 0; display: flex; gap: 16rpx; padding: 20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); border-top: 2rpx solid rgba(255,255,255,.12); }
+.dyn-ctrl { flex: 1; background: rgba(255,255,255,.08); color: #f6f2ea; border: 2rpx solid rgba(255,255,255,.16); font-size: 24rpx; padding: 16rpx 8rpx; margin: 0; }
+.dyn-ctrl.on { border-color: #b23a2b; color: #ffd9d2; }
+.dyn-read { flex: 1.3; background: #b23a2b; color: #fff; border: none; font-size: 26rpx; font-weight: 700; padding: 16rpx 8rpx; margin: 0; }
+.dyn-hint { flex-shrink: 0; background: rgba(178,58,43,.22); color: #ffd9d2; font-size: 20rpx; text-align: center; padding: 14rpx 24rpx; }

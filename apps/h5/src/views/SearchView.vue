@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Article } from '@gka/shared'
 import { api } from '../api/client'
+import ArticleCard from '../components/ArticleCard.vue'
 
 const router = useRouter()
 const q = ref('')
@@ -45,10 +46,6 @@ watch(q, () => {
     <div v-if="err" class="state-box">{{ err }}</div>
     <div v-else-if="loading" class="state-box">搜索中…</div>
     <div v-else-if="searched && !results.length" class="state-box">没有匹配的已发布内容。</div>
-    <RouterLink v-for="a in results" :key="a.id" :to="`/article/${a.id}`" class="card article-card">
-      <h4>{{ a.title }}</h4>
-      <p>{{ a.summary }}</p>
-      <div class="meta">{{ a.source }} · {{ a.readMinutes }} 分钟</div>
-    </RouterLink>
+    <ArticleCard v-for="(a, i) in results" :key="a.id" :article="a" :index="i" />
   </div>
 </template>

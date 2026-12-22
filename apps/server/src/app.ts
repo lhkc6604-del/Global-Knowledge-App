@@ -61,7 +61,7 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
       {
         status: 'ok' as const,
         service: 'gka-server',
-        version: '0.2.0',
+        version: '0.3.0',
         dataSource: cfg.dataSource,
         uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
       },
@@ -73,10 +73,6 @@ export function createApp(cfg: ServerConfig = loadConfig(), store: Store = creat
 
   app.get(API_PATHS.articles, (req, res) => {
     respond(res, store.listPublic(new URLSearchParams(req.query as Record<string, string>)), cfg)
-  })
-
-  app.get(API_PATHS.articleRelatedPattern, (req, res) => {
-    respond(res, store.getRelated(req.params.id, 3), cfg)
   })
 
   app.get(API_PATHS.articleDetailPattern, handle((req, res) => {

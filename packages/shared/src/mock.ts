@@ -2,7 +2,8 @@
  * 【模拟数据 / MOCK DATA】
  * 所有条目均为工程骨架演示用的占位内容，非真实资讯、非真实来源、非产品正式内容。
  * 服务端以 DATA_SOURCE=mock 明确标注来源；严禁作为真实内容对外呈现。
- * 阶段二（Issue #4）：补齐正文、信息源、发布状态与时间戳，供端到端发布闭环演练。
+ * 阶段三：按 docs/CONTENT_EXPERIENCE_SPEC.md 提供 previewSegments / bodyBlocks / sources，
+ * 供「固定卡片 → 动态展示 → 完整阅读」三层体验与后台编辑流程演练。
  */
 import type { Article, AuditLog, SectionMeta, AuthUser } from './types.js'
 
@@ -19,19 +20,49 @@ const DEMO_SOURCE = {
   copyrightNote: '【示例】占位信息源，仅用于流程演示，非真实来源，无授权内容',
 }
 
-const DEMO_CONTENT_PREFIX =
-  '【示例正文】本段为工程演示占位文本，用于验证详情页的正文排版、来源说明、发布时间与相关内容的完整展示，不代表任何真实资讯或观点。'
+/** 示例音频：仅用于演示音乐控件与「加载失败降级」，非真实音乐，含完整来源与授权占位记录 */
+const DEMO_AUDIO = {
+  url: 'https://example.invalid/mock-bg-audio.mp3',
+  title: '【示例】占位背景音乐',
+  source: '【示例】占位音频资源，仅用于界面演示，非真实音乐',
+  license: '【示例】占位授权记录，仅用于演示授权字段，不构成真实授权',
+  authorized: true,
+  mimeType: 'audio/mpeg',
+}
 
 export const MOCK_ARTICLES: Article[] = [
   {
     id: 'demo-001',
     title: '【示例】全球供应链变化的多视角观察',
-    summary: '此为骨架演示占位内容，用于验证精选卡片、列表与详情页的数据流，不代表真实资讯。',
-    content: `${DEMO_CONTENT_PREFIX}\n\n在真实的编辑流程中，正文将围绕一个明确的问题展开，提供背景、证据与不同视角，并标注可核验的信息来源。当前内容仅作排版与链路验证。`,
+    summary: '从港口、制造与消费三个环节切入，理解一次供应链调整如何层层传导到日常价格。本条为流程演示占位内容，用于验证固定卡片、动态展示与完整阅读三层结构。',
+    content: '理解供应链，关键是看清「成本、时间、不确定性」三者的权衡。本条为【示例】占位正文，用于验证排版与链路。',
+    previewSegments: [
+      { type: 'text', text: '一件商品抵达手中之前，往往跨越了数十个环节。' },
+      { type: 'text', text: '港口吞吐、零部件库存、运输时效，任何一处波动都会被放大。' },
+      { type: 'text', text: '从三个视角拆解，才能看清变化背后的传导路径。' },
+      { type: 'text', text: '点击「阅读全文」，查看完整的结构化图文与信息来源。' },
+    ],
+    backgroundAudio: DEMO_AUDIO,
+    bodyBlocks: [
+      { type: 'paragraph', text: '【示例正文】本条为工程演示占位内容，用于验证详情页的图文混排、来源说明与收藏分享交互，不代表任何真实资讯或观点。' },
+      { type: 'heading', text: '一、为什么供应链容易「牵一发动全身」' },
+      { type: 'paragraph', text: '现代制造高度依赖分工与准时交付。当某个节点出现延迟，下游往往没有足够缓冲，只能以更高成本寻找替代方案，最终体现在交付周期与价格上。' },
+      { type: 'highlight', title: '核心概念', text: '「牛鞭效应」：终端需求的小幅波动，沿供应链逐级放大为上游的大幅订单起伏。' },
+      { type: 'heading', text: '二、三个观察视角' },
+      { type: 'data', title: '示意指标（非真实数据）', items: [
+        { label: '观察维度', value: '库存周转 / 交付时效 / 运输成本' },
+        { label: '传导方向', value: '上游供给 → 中游制造 → 终端消费' },
+      ], note: '以上为排版演示占位数据，非真实统计。' },
+      { type: 'quote', text: '真正值得关注的，往往不是单一事件，而是事件之间的连接方式。', attribution: '【示例】占位引用' },
+      { type: 'paragraph', text: '在真实编辑流程中，正文会围绕一个明确问题展开，给出背景、证据与不同视角，并逐条标注可核验的信息来源。当前内容仅作结构与链路验证。' },
+    ],
+    sources: [
+      { label: '【示例】占位参考资料 A', url: 'https://example.invalid/ref-a', note: '仅用于演示来源展示，非真实链接' },
+      { label: '【示例】占位参考资料 B', note: '仅用于演示无链接来源条目' },
+    ],
     section: 'world',
     tags: ['示例', '全球'],
     readMinutes: 8,
-    author: '演示编辑部',
     sourceInfo: DEMO_SOURCE,
     source: DEMO_SOURCE.name,
     status: 'published',
@@ -47,12 +78,27 @@ export const MOCK_ARTICLES: Article[] = [
   {
     id: 'demo-002',
     title: '【示例】如何筛选高价值信息',
-    summary: '示例条目，用于验证「值得关注」板块的筛选与展示逻辑。',
-    content: `${DEMO_CONTENT_PREFIX}\n\n本条目用于验证「值得关注」板块的列表筛选、搜索命中和收藏入口。`,
+    summary: '面对海量内容，用「来源可核验、证据可追溯、观点可区分」三把尺子做快速判断。本条为流程演示占位内容，用于验证「值得关注」板块与收藏链路。',
+    content: '筛选高价值信息，先看来源，再看证据，最后区分事实与观点。本条为【示例】占位正文。',
+    previewSegments: [
+      { type: 'text', text: '信息很多，但值得花时间读的并不多。' },
+      { type: 'text', text: '先问来源是否可核验，再问证据是否可追溯。' },
+      { type: 'text', text: '最后，把事实陈述和观点表达分开。' },
+      { type: 'text', text: '点击「阅读全文」查看完整方法。' },
+    ],
+    bodyBlocks: [
+      { type: 'paragraph', text: '【示例正文】本条为工程演示占位内容，用于验证「值得关注」板块的列表筛选、动态展示、完整阅读与收藏入口。' },
+      { type: 'heading', text: '三把尺子' },
+      { type: 'paragraph', text: '第一，看来源是否明确、是否可回溯到原始出处；第二，看关键论断是否附带可核验的数据或材料；第三，区分「发生了什么」与「作者认为意味着什么」。' },
+      { type: 'highlight', text: '一个实用习惯：先读来源与参考资料，再决定是否读完全文。' },
+      { type: 'paragraph', text: '当前内容仅作排版与链路验证，不代表真实资讯或方法论主张。' },
+    ],
+    sources: [
+      { label: '【示例】占位参考资料', url: 'https://example.invalid/ref-b', note: '非真实链接' },
+    ],
     section: 'worth',
     tags: ['示例', '信息筛选'],
     readMinutes: 5,
-    author: '演示编辑部',
     sourceInfo: DEMO_SOURCE,
     source: DEMO_SOURCE.name,
     status: 'published',
@@ -67,12 +113,30 @@ export const MOCK_ARTICLES: Article[] = [
   {
     id: 'demo-003',
     title: '【示例】订阅制背后的商业逻辑',
-    summary: '示例条目，用于验证「看懂背后」板块与详情页路由。',
-    content: `${DEMO_CONTENT_PREFIX}\n\n本条目用于验证「看懂背后」板块的详情页正文、来源说明与相关推荐。`,
+    summary: '从一次性交易到持续关系，订阅制改变了收入结构与用户预期。本条为流程演示占位内容，用于验证「看懂背后」板块与详情页路由。',
+    content: '订阅制的核心是把一次性收入转为可预期的持续收入，代价是长期交付压力。本条为【示例】占位正文。',
+    previewSegments: [
+      { type: 'text', text: '为什么越来越多软件选择按月收费？' },
+      { type: 'text', text: '收入从「一次买卖」变成「持续关系」。' },
+      { type: 'text', text: '稳定现金流的背后，是持续交付的承诺。' },
+      { type: 'text', text: '点击「阅读全文」查看结构化拆解。' },
+    ],
+    bodyBlocks: [
+      { type: 'paragraph', text: '【示例正文】本条为工程演示占位内容，用于验证「看懂背后」板块的动态展示、完整正文与来源说明。' },
+      { type: 'heading', text: '收入结构的变化' },
+      { type: 'paragraph', text: '订阅制让企业更容易预测未来收入，也把关注点从「拉新成交」转向「留存与续费」。这要求产品长期保持可感知的价值。' },
+      { type: 'data', title: '示意对比（非真实数据）', items: [
+        { label: '一次性交易', value: '收入集中于成交时点' },
+        { label: '订阅制', value: '收入随续费周期平稳释放' },
+      ] },
+      { type: 'paragraph', text: '当前内容仅作结构与链路验证，不代表真实商业分析。' },
+    ],
+    sources: [
+      { label: '【示例】占位参考资料', note: '非真实来源' },
+    ],
     section: 'behind',
     tags: ['示例', '商业'],
     readMinutes: 7,
-    author: '演示编辑部',
     sourceInfo: DEMO_SOURCE,
     source: DEMO_SOURCE.name,
     status: 'published',
@@ -87,12 +151,27 @@ export const MOCK_ARTICLES: Article[] = [
   {
     id: 'demo-004',
     title: '【示例】关于「效率」的另一种思考',
-    summary: '示例条目，用于验证「换个角度」板块与知识库收藏流程。',
-    content: `${DEMO_CONTENT_PREFIX}\n\n本条目用于验证收藏持久化与「我的知识库」展示链路。`,
+    summary: '效率不只是做得更快，更是把注意力放在真正重要的事上。本条为流程演示占位内容，用于验证「换个角度」板块与知识库收藏流程。',
+    content: '有时慢下来反而更高效，因为减少了返工与误判。本条为【示例】占位正文。',
+    previewSegments: [
+      { type: 'text', text: '我们常把效率等同于速度。' },
+      { type: 'text', text: '但如果方向错了，越快偏离越远。' },
+      { type: 'text', text: '也许效率首先关乎「选择做什么」。' },
+      { type: 'text', text: '点击「阅读全文」进入完整阅读。' },
+    ],
+    bodyBlocks: [
+      { type: 'paragraph', text: '【示例正文】本条为工程演示占位内容，用于验证收藏持久化与「我的知识库」展示链路。' },
+      { type: 'heading', text: '重新定义效率' },
+      { type: 'paragraph', text: '把效率只看作单位时间产出，容易鼓励仓促决策。若把「减少无效返工」也计入，适当放慢反而可能提升整体质量。' },
+      { type: 'quote', text: '先确认在做正确的事，再考虑把它做得更快。' },
+      { type: 'paragraph', text: '当前内容仅作结构与链路验证，不代表真实观点。' },
+    ],
+    sources: [
+      { label: '【示例】占位参考资料', note: '非真实来源' },
+    ],
     section: 'angle',
     tags: ['示例', '认知'],
     readMinutes: 4,
-    author: '演示编辑部',
     sourceInfo: DEMO_SOURCE,
     source: DEMO_SOURCE.name,
     status: 'published',

@@ -82,3 +82,15 @@ h2 { font-family: var(--gka-font-serif); font-size: 15px; font-weight: 700; marg
 .modal-mask { position: fixed; inset: 0; background: rgba(28,26,23,.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal { width: 420px; max-width: 92vw; background: var(--gka-surface); border-radius: var(--gka-radius-lg); padding: 22px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* 阶段三 SPEC：结构化内容编辑 */
+.editor-section { border: 1px solid var(--gka-border); border-radius: var(--gka-radius-md); margin-bottom: 16px; padding: 16px 18px; }
+.editor-section legend { font-family: var(--gka-font-serif); font-size: 14px; font-weight: 700; color: var(--gka-primary); padding: 0 6px; }
+.edit-item { border: 1px dashed var(--gka-border); border-radius: var(--gka-radius-sm); padding: 12px; margin-bottom: 10px; }
+.edit-item-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.edit-item-label { font-size: 12px; font-weight: 700; color: var(--gka-text-muted); margin-right: auto; }
+.add-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.toggle-line { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 10px; }
+.audio-fields { border-top: 1px solid var(--gka-border); padding-top: 12px; }
+.audio-warn { background: var(--gka-primary-soft); color: var(--gka-primary); font-size: 12px; padding: 9px 12px; border-radius: var(--gka-radius-sm); line-height: 1.6; }
+.editor-actions { padding-bottom: 20px; }

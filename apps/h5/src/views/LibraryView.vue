@@ -55,7 +55,7 @@ const missingCount = computed(() => ids.value.length - savedArticles.value.lengt
     </div>
     <template v-else>
       <div v-for="a in savedArticles" :key="a.id" class="card saved-card">
-        <RouterLink :to="`/article/${a.id}`" class="saved-title">{{ a.title }}</RouterLink>
+        <RouterLink :to="`/dynamic/${a.id}`" class="saved-title">{{ a.title }}</RouterLink>
         <p class="muted" style="margin-top:5px;">{{ a.summary }}</p>
         <div class="saved-foot">
           <span class="muted">{{ a.source }} · {{ (a.publishedAt || '').slice(0, 10) }}</span>
