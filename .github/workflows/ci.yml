@@ -20,7 +20,7 @@ jobs:
         run: npm run build -w @gka/shared
       - name: Typecheck
         run: npm run typecheck
-      - name: Test
-        run: npm run test
       - name: Build all apps
         run: npm run build
+      - name: Test
+        run: npm run test
