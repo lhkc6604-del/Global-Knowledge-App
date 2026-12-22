@@ -6,7 +6,7 @@ import { api } from '../api/client'
 
 /**
  * SPEC B：单篇内容动态展示页（仅点击卡片后进入）
- * - previewSegments 分段依次呈现，平滑上移，节奏舒适可读，结束后停留不循环
+ * - 匀速连续自动滚动（requestAnimationFrame 驱动 scrollTop），文字自然流过，无分段跳段顿挫
  * - 暂停/继续、用户手动接管滚动、明确「阅读全文」入口
  * - 可选背景音乐：默认不有声自动播放；受限时用户首次交互后启动；离页/隐藏停止；加载失败不影响文字
  * - 尊重系统减少动态效果偏好；不含任何社交元素或相关推荐
@@ -27,8 +27,10 @@ const scrollArea = ref<HTMLElement | null>(null)
 const segRefs = ref<Array<HTMLElement | null>>([])
 const coverFailed = ref(false)
 const failedSegs = ref<Record<number, boolean>>({})
-let timer: ReturnType<typeof setInterval> | null = null
-let programmaticScroll = false
+/** 匀速自然滚动速度（px/秒），舒适阅读节奏 */
+const SCROLL_SPEED = 34
+let rafId: number | null = null
+let lastFrameAt = 0
 
 // 音乐状态
 const audioEl = ref<HTMLAudioElement | null>(null)
@@ -42,50 +44,65 @@ const sectionTitle = computed(() =>
 const hasAudio = computed(() => Boolean(article.value?.backgroundAudio?.url))
 const segments = computed(() => article.value?.previewSegments || [])
 
-function stopTimer() {
-  if (timer !== null) {
-    clearInterval(timer)
-    timer = null
+function stopLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId)
+    rafId = null
   }
+  lastFrameAt = 0
 }
 
-function startTimer() {
-  stopTimer()
-  if (paused.value || finished.value || userTookOver.value || reducedMotion.value) return
-  if (segments.value.length <= 1) {
-    finished.value = true
+/** 匀速连续滚动：每帧按实际经过时间推进 scrollTop，文字自然流过 */
+function frame(now: number) {
+  const area = scrollArea.value
+  if (!area || paused.value || finished.value || userTookOver.value || reducedMotion.value) {
+    stopLoop()
     return
   }
-  // 舒适阅读节奏：约 3.6 秒推进一段
-  timer = setInterval(() => {
-    if (activeIndex.value < segments.value.length - 1) {
-      activeIndex.value += 1
-      scrollToActive()
-    } else {
-      finished.value = true
-      stopTimer()
-    }
-  }, 3600)
-}
-
-function scrollToActive() {
-  const el = segRefs.value[activeIndex.value]
-  const area = scrollArea.value
-  if (!el || !area) return
-  programmaticScroll = true
-  area.scrollTo({ top: Math.max(0, el.offsetTop - 40), behavior: reducedMotion.value ? 'auto' : 'smooth' })
-  setTimeout(() => { programmaticScroll = false }, 650)
-}
-
-function onUserScroll() {
-  if (programmaticScroll) return
-  // 用户手动滚动即接管阅读，暂停自动推进，避免与动画冲突
-  if (!userTookOver.value && !finished.value) {
-    userTookOver.value = true
-    paused.value = true
-    stopTimer()
-    pauseAudio()
+  if (!lastFrameAt) lastFrameAt = now
+  // 限制单帧步长，避免切后台恢复后一次性跳动过大
+  const dt = Math.min(now - lastFrameAt, 100)
+  lastFrameAt = now
+  const maxScroll = area.scrollHeight - area.clientHeight
+  if (maxScroll <= 0) {
+    finished.value = true
+    stopLoop()
+    return
   }
+  area.scrollTop = Math.min(maxScroll, area.scrollTop + (SCROLL_SPEED * dt) / 1000)
+  syncActiveIndex(area)
+  if (area.scrollTop >= maxScroll - 1) {
+    finished.value = true
+    stopLoop()
+    return
+  }
+  rafId = requestAnimationFrame(frame)
+}
+
+/** 根据当前视口位置同步高亮段落（仅用于 .current 轻微描边，不控制显隐） */
+function syncActiveIndex(area: HTMLElement) {
+  const anchor = area.getBoundingClientRect().top + area.clientHeight * 0.35
+  let idx = 0
+  for (let i = 0; i < segRefs.value.length; i++) {
+    const el = segRefs.value[i]
+    if (el && el.getBoundingClientRect().top <= anchor) idx = i
+  }
+  activeIndex.value = idx
+}
+
+function startLoop() {
+  stopLoop()
+  if (paused.value || finished.value || userTookOver.value || reducedMotion.value) return
+  rafId = requestAnimationFrame(frame)
+}
+
+/** 用户主动滚轮/触摸即接管阅读，暂停自动滚动，避免与动画冲突 */
+function onUserTakeOver() {
+  if (finished.value || reducedMotion.value || userTookOver.value) return
+  userTookOver.value = true
+  paused.value = true
+  stopLoop()
+  pauseAudio()
 }
 
 function togglePause() {
@@ -96,17 +113,17 @@ function togglePause() {
     userTookOver.value = false
     paused.value = false
     scrollArea.value?.scrollTo({ top: 0, behavior: 'auto' })
-    startTimer()
+    startLoop()
     if (musicOn.value) playAudio()
     return
   }
   paused.value = !paused.value
   if (paused.value) {
-    stopTimer()
+    stopLoop()
     pauseAudio()
   } else {
     userTookOver.value = false
-    startTimer()
+    startLoop()
     if (musicOn.value) playAudio()
   }
 }
@@ -154,7 +171,7 @@ function onFirstInteraction() {
 }
 
 function stopAll() {
-  stopTimer()
+  stopLoop()
   pauseAudio()
   musicOn.value = false
 }
@@ -188,7 +205,7 @@ async function load() {
     if (reducedMotion.value) {
       finished.value = true
     } else {
-      startTimer()
+      startLoop()
     }
   } catch (e) {
     err.value = `内容不存在或未发布：${String(e)}`
@@ -231,7 +248,13 @@ watch(() => route.params.id, load)
     <div v-if="loading" class="dyn-state">正在加载内容…</div>
     <div v-else-if="err" class="dyn-state">{{ err }}</div>
 
-    <div v-else-if="article" ref="scrollArea" class="dynamic-scroll" @scroll="onUserScroll">
+    <div
+      v-else-if="article"
+      ref="scrollArea"
+      class="dynamic-scroll"
+      @wheel="onUserTakeOver"
+      @touchstart="onUserTakeOver"
+    >
       <!-- 主题视觉背景 -->
       <div class="dynamic-hero" :style="{ background: article.accent }">
         <img
@@ -247,14 +270,14 @@ watch(() => route.params.id, load)
         </div>
       </div>
 
-      <!-- 分段内容：按段落依次呈现，平滑上移 -->
+      <!-- 分段内容：全部常显，随容器匀速自然上滚；current 仅作轻微高亮 -->
       <div class="dynamic-segments" aria-live="polite">
         <div
           v-for="(seg, i) in segments"
           :key="i"
           :ref="(el) => { segRefs[i] = el as HTMLElement | null }"
           class="dyn-seg"
-          :class="{ visible: i <= activeIndex || reducedMotion, current: i === activeIndex && !finished }"
+          :class="{ current: i === activeIndex && !finished }"
         >
           <img
             v-if="seg.type === 'image' && !failedSegs[i]"
@@ -270,9 +293,10 @@ watch(() => route.params.id, load)
           <div v-if="seg.type === 'image' && seg.caption" class="dyn-seg-caption">{{ seg.caption }}</div>
         </div>
 
-        <div v-if="finished || reducedMotion" class="dyn-end">
+        <!-- 结束块常驻 DOM，避免滚动中插入导致 scrollHeight 突变与停顿 -->
+        <div class="dyn-end">
           <div class="dyn-end-line"></div>
-          <p>{{ reducedMotion ? '已按系统「减少动态效果」偏好显示静态预览' : '动态预览已结束' }}</p>
+          <p>{{ reducedMotion ? '已按系统「减少动态效果」偏好显示静态预览' : (finished ? '动态预览已结束' : '继续向下可阅读全文') }}</p>
           <button class="dyn-read-btn" @click.stop="goReadFull">阅读全文 →</button>
         </div>
       </div>

@@ -90,10 +90,9 @@ button { cursor: pointer; }
 .dyn-issue { font-size: 10px; letter-spacing: 1.4px; color: rgba(246,242,234,.75); text-transform: uppercase; }
 .dyn-hero-overlay h1 { font-family: var(--gka-font-serif); font-size: 23px; line-height: 1.4; margin-top: 10px; }
 .dynamic-segments { padding: 10px 22px 40px; }
-.dyn-seg { min-height: 140px; display: flex; flex-direction: column; justify-content: center; padding: 22px 0; opacity: .18; transform: translateY(16px); transition: opacity .8s ease, transform .8s ease; }
-.dyn-seg.visible { opacity: 1; transform: translateY(0); }
-.dyn-seg.current .dyn-seg-text { border-left: 2px solid var(--gka-primary); padding-left: 14px; }
-.dyn-seg-text { font-family: var(--gka-font-serif); font-size: 18px; line-height: 1.8; }
+.dyn-seg { min-height: 140px; display: flex; flex-direction: column; justify-content: center; padding: 22px 0; }
+.dyn-seg.current .dyn-seg-text { border-left-color: var(--gka-primary); }
+.dyn-seg-text { font-family: var(--gka-font-serif); font-size: 18px; line-height: 1.8; border-left: 2px solid transparent; padding-left: 14px; transition: border-color .4s ease; }
 .dyn-seg-img { width: 100%; border-radius: var(--gka-radius-sm); display: block; }
 .dyn-seg-caption { font-size: 11px; color: rgba(246,242,234,.6); margin-top: 8px; text-align: center; }
 .dyn-end { text-align: center; padding: 26px 0 10px; opacity: 1; }
