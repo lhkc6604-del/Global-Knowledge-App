@@ -41,6 +41,8 @@ interface EditableBlock {
   note: string
   /** 信息图表专用字段 */
   chartType: ChartType
+  /** 上传的图表图片 URL（图片化图表方式） */
+  imageUrl: string
   chartRows: Array<{ label: string; value: string }>
   caliber: string
   unit: string
@@ -92,7 +94,9 @@ const SYNC_STATUS_LABELS: Record<SyncStatus, string> = {
 
 const title = ref('')
 const summary = ref('')
-const displayMode = ref<DisplayMode | ''>('')
+/** 独立编辑器入口：路由 meta.mode 预设展示形式（普通图文 / 动态图文） */
+const presetMode = (route.meta.mode as DisplayMode | undefined) || ''
+const displayMode = ref<DisplayMode | ''>(presetMode)
 const section = ref<SectionKey>('world')
 const tagsText = ref('')
 const readMinutes = ref(5)
@@ -145,7 +149,7 @@ function emptyBlock(type: BodyBlock['type']): EditableBlock {
   return {
     type, text: '', level: 2, title: '', url: '', alt: '', caption: '', attribution: '',
     items: [{ label: '', value: '' }], note: '',
-    chartType: 'bar', chartRows: [{ label: '', value: '' }],
+    chartType: 'bar', imageUrl: '', chartRows: [{ label: '', value: '' }],
     caliber: '', unit: '', timeRange: '', sourceNote: '', altText: '',
   }
 }
@@ -194,6 +198,7 @@ onMounted(async () => {
       items: b.type === 'data' ? b.items.map((x) => ({ ...x })) : [{ label: '', value: '' }],
       note: b.type === 'data' || b.type === 'chart' ? (b.note || '') : '',
       chartType: b.type === 'chart' ? b.chartType : 'bar',
+      imageUrl: b.type === 'chart' ? (b.imageUrl || '') : '',
       chartRows: b.type === 'chart' ? b.data.map((x) => ({ label: x.label, value: String(x.value) })) : [{ label: '', value: '' }],
       caliber: b.type === 'chart' ? (b.caliber || '') : '',
       unit: b.type === 'chart' ? (b.unit || '') : '',
@@ -238,6 +243,7 @@ function toBodyBlocks(): BodyBlock[] {
         type: 'chart',
         chartType: b.chartType,
         ...(b.title.trim() ? { title: b.title.trim() } : {}),
+        ...(b.imageUrl.trim() ? { imageUrl: b.imageUrl.trim() } : {}),
         data: b.chartRows.map((x) => ({ label: x.label.trim(), value: /^-?\d+(\.\d+)?$/.test(x.value.trim()) ? Number(x.value.trim()) : x.value.trim() })).filter((x) => x.label),
         ...(b.caliber.trim() ? { caliber: b.caliber.trim() } : {}),
         ...(b.unit.trim() ? { unit: b.unit.trim() } : {}),
@@ -256,6 +262,76 @@ function toSources() {
     ...(s.url.trim() ? { url: s.url.trim() } : {}),
     ...(s.note.trim() ? { note: s.note.trim() } : {}),
   })).filter((s) => s.label)
+}
+
+/** 按文章单独上传图片 / 图表图片，返回站内 URL */
+async function uploadAsset(
+  file: File,
+  kind: 'image' | 'chart',
+  extra: { alt?: string; caption?: string; sourceNote?: string } = {},
+): Promise<string> {
+  if (!isEdit.value) throw new Error('请先保存文章草稿，再上传图片（资源按文章单独归档）')
+  const dataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
+    reader.onerror = () => reject(new Error('读取文件失败'))
+    reader.readAsDataURL(file)
+  })
+  const asset = (await api.uploadMedia({
+    articleId: id.value,
+    kind,
+    filename: file.name,
+    mimeType: file.type || 'image/png',
+    dataBase64,
+    ...extra,
+  })).data
+  return asset.url
+}
+
+async function onSegmentImageUpload(i: number, e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    segments.value[i].url = await uploadAsset(file, 'image', { alt: segments.value[i].alt })
+    toast.value = '图片已上传并关联到该段落'
+  } catch (e) { err.value = String(e) }
+}
+
+async function onBlockImageUpload(i: number, e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    blocks.value[i].url = await uploadAsset(file, 'image', { alt: blocks.value[i].alt, caption: blocks.value[i].caption })
+    toast.value = '图片已上传并插入正文'
+  } catch (e) { err.value = String(e) }
+}
+
+async function onChartImageUpload(i: number, e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    blocks.value[i].imageUrl = await uploadAsset(file, 'chart', {
+      alt: blocks.value[i].altText,
+      sourceNote: blocks.value[i].sourceNote,
+    })
+    toast.value = '信息图表图片已上传（请确认来源说明与朗读替代描述）'
+  } catch (e) { err.value = String(e) }
+}
+
+async function onCoverUpload(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try { cover.value = await uploadAsset(file, 'image'); toast.value = '封面图已上传' }
+  catch (e) { err.value = String(e) }
+}
+
+/** 预览最终用户端效果：H5 卡片点击进入对应展示页 */
+function previewUserEnd() {
+  if (!isEdit.value) { err.value = '请先保存草稿后再预览用户端效果'; return }
+  const routePath = displayMode.value === 'dynamic_article'
+    ? `/dynamic/${id.value}`
+    : `/article/${id.value}`
+  window.open(`http://127.0.0.1:5173/#${routePath}`, '_blank', 'noopener')
 }
 
 async function generateVoice() {
@@ -301,8 +377,8 @@ async function save(submitAfter = false, stayOnPage = false) {
       err.value = '信息图表必须填写数据来源说明与朗读文字替代描述'
       return
     }
-    if (!c.chartRows.some((r) => r.label.trim())) {
-      err.value = '信息图表至少需配置 1 行数据'
+    if (!c.imageUrl.trim() && !c.chartRows.some((r) => r.label.trim())) {
+      err.value = '信息图表须上传图表图片，或至少配置 1 行数据'
       return
     }
   }
@@ -383,12 +459,18 @@ async function save(submitAfter = false, stayOnPage = false) {
   <div>
     <div class="page-head">
       <div>
-        <h1>{{ isEdit ? '编辑文章' : '新建文章' }}</h1>
+        <h1>{{ isEdit ? '编辑文章' : (presetMode === 'dynamic_article' ? '新建动态图文' : '新建普通图文') }}</h1>
         <p class="muted" style="margin-top:6px;">
-          按内容体验规范配置：固定卡片摘要 → 动态预览段落（可选音乐） → 完整图文正文与信息来源。仅录入元数据，禁止自动抓取或转载真实文章。
+          {{ displayMode === 'dynamic_article'
+            ? '动态图文独立编辑器：逐句文字动画、图片与段落关联、自动阅读时间与可选背景音乐；同时配置完整正文与 AI 语音朗读。'
+            : '普通图文编辑器：固定卡片摘要 → 完整图文正文（含上传的信息图表图片）→ 信息来源；全文章支持 AI 语音朗读。' }}
+          仅录入元数据，禁止自动抓取或转载真实文章。
         </p>
       </div>
-      <button class="btn btn-ghost" @click="router.push('/content')">← 返回列表</button>
+      <div style="display:flex; gap:8px;">
+        <button v-if="isEdit" class="btn btn-ghost" @click="previewUserEnd">预览用户端效果 ↗</button>
+        <button class="btn btn-ghost" @click="router.push('/content')">← 返回列表</button>
+      </div>
     </div>
 
     <div v-if="err" class="alert">{{ err }}</div>
@@ -432,7 +514,16 @@ async function save(submitAfter = false, stayOnPage = false) {
           <textarea v-model="summary" class="input" rows="3" maxlength="400" placeholder="真实正文节选或摘要，用于固定卡片与文章导读，不写营销口号"></textarea>
         </div>
         <div class="field-row">
-          <div class="field"><label>封面 URL（可选）</label><input v-model="cover" class="input" placeholder="留空则使用占位视觉" /></div>
+          <div class="field">
+            <label>封面图（按文章单独上传，可选）</label>
+            <div style="display:flex; gap:6px;">
+              <input v-model="cover" class="input" placeholder="留空则使用占位视觉" />
+              <label class="btn btn-ghost btn-sm" style="white-space:nowrap; cursor:pointer;">
+                上传<input type="file" accept="image/*" style="display:none;" @change="onCoverUpload" />
+              </label>
+            </div>
+            <img v-if="cover" :src="cover" alt="封面预览" style="margin-top:6px; max-height:80px; border-radius:4px;" />
+          </div>
           <div class="field"><label>占位色</label>
             <select v-model="accent" class="input"><option v-for="c in ACCENTS" :key="c" :value="c">{{ c }}</option></select>
           </div>
@@ -456,11 +547,17 @@ async function save(submitAfter = false, stayOnPage = false) {
             <textarea v-model="s.text" class="input" rows="2" maxlength="600" placeholder="单段预览文字（建议 1~3 句，节奏可读）"></textarea>
           </template>
           <template v-else>
-            <input v-model="s.url" class="input" placeholder="图片 URL（http/https 或站内路径）" />
+            <div style="display:flex; gap:6px;">
+              <input v-model="s.url" class="input" placeholder="图片 URL 或点击右侧上传" />
+              <label class="btn btn-ghost btn-sm" style="white-space:nowrap; cursor:pointer;">
+                上传图片<input type="file" accept="image/*" style="display:none;" @change="onSegmentImageUpload(i, $event)" />
+              </label>
+            </div>
             <div class="field-row" style="margin-top:6px;">
               <input v-model="s.alt" class="input" placeholder="替代文本 alt" />
               <input v-model="s.caption" class="input" placeholder="图注（可选）" />
             </div>
+            <img v-if="s.url" :src="s.url" :alt="s.alt || '段落配图'" style="margin-top:6px; max-height:90px; border-radius:4px;" />
           </template>
         </div>
         <div class="add-row">
@@ -512,11 +609,17 @@ async function save(submitAfter = false, stayOnPage = false) {
             <input v-if="b.type === 'quote'" v-model="b.attribution" class="input" style="margin-top:6px;" placeholder="引用出处（可选）" />
           </template>
           <template v-else-if="b.type === 'image'">
-            <input v-model="b.url" class="input" placeholder="图片 URL" />
+            <div style="display:flex; gap:6px;">
+              <input v-model="b.url" class="input" placeholder="图片 URL 或点击右侧上传" />
+              <label class="btn btn-ghost btn-sm" style="white-space:nowrap; cursor:pointer;">
+                上传图片<input type="file" accept="image/*" style="display:none;" @change="onBlockImageUpload(i, $event)" />
+              </label>
+            </div>
             <div class="field-row" style="margin-top:6px;">
               <input v-model="b.alt" class="input" placeholder="替代文本 alt" />
               <input v-model="b.caption" class="input" placeholder="图注" />
             </div>
+            <img v-if="b.url" :src="b.url" :alt="b.alt || '正文配图'" style="margin-top:6px; max-height:90px; border-radius:4px;" />
           </template>
           <template v-else-if="b.type === 'highlight'">
             <input v-model="b.title" class="input" placeholder="重点标题（可选）" />
@@ -543,6 +646,14 @@ async function save(submitAfter = false, stayOnPage = false) {
               </select>
               <input v-model="b.title" class="input" placeholder="图表标题（可选）" />
             </div>
+            <div style="display:flex; gap:6px; align-items:center; margin-top:6px;">
+              <input v-model="b.imageUrl" class="input" placeholder="上传图表图片（信息图表图片化方式）" />
+              <label class="btn btn-ghost btn-sm" style="white-space:nowrap; cursor:pointer;">
+                上传图表图片<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" @change="onChartImageUpload(i, $event)" />
+              </label>
+            </div>
+            <img v-if="b.imageUrl" :src="b.imageUrl" alt="信息图表预览" style="margin-top:6px; max-height:140px; border-radius:4px;" />
+            <p class="muted" style="margin-top:6px;">或填写结构化数据行（图表图片与结构化数据二选一，均须填写来源说明与朗读替代描述）：</p>
             <div v-for="(r, j) in b.chartRows" :key="j" class="field-row" style="margin-top:6px;">
               <input v-model="r.label" class="input" placeholder="维度/标签" />
               <input v-model="r.value" class="input" placeholder="数值/说明" />

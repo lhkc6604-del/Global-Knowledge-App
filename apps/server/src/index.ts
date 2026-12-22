@@ -12,6 +12,8 @@ const app = createApp(cfg, store)
 const syncTimer = setInterval(() => {
   const n = store.syncTick()
   if (n > 0) console.log(`[gka-server] sync tick: ${n} article(s) visible`)
+  const s = store.scheduleTick()
+  if (s > 0) console.log(`[gka-server] schedule tick: ${s} article(s) published`)
 }, 5000)
 syncTimer.unref()
 

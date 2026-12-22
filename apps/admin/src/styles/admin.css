@@ -16,7 +16,10 @@ button, input, select, textarea { font: inherit; }
 .sidebar nav { padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; }
 .sidebar nav a { padding: 10px 12px; border-radius: var(--gka-radius-sm); font-size: 13px; }
 .sidebar nav a:hover { background: #2e2a24; }
-.sidebar nav a.active { background: var(--gka-primary); color: #fff; }
+.sidebar nav a.active,
+.sidebar nav a.nav-active { background: var(--gka-primary); color: #fff; }
+.nav-item { display: flex; align-items: center; gap: 10px; }
+.nav-icon { width: 17px; height: 17px; flex-shrink: 0; opacity: .85; }
 .sidebar .foot { margin-top: auto; padding: 14px 18px; font-size: 11px; color: #a89f91; border-top: 1px solid #35312b; line-height: 1.6; }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .topbar { height: 58px; background: var(--gka-surface); border-bottom: 1px solid var(--gka-border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; }

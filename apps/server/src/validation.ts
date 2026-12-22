@@ -154,6 +154,8 @@ function validateBodyBlocks(raw: unknown): BodyBlock[] {
         const altText = str(b.altText)
         if (!sourceNote || sourceNote.length > 300) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表须填写数据来源说明`)
         if (!altText || altText.length > 1000) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表须填写朗读文字替代描述`)
+        const imageUrl = str(b.imageUrl)
+        if (imageUrl && !isHttpOrStaticPath(imageUrl)) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表图片 URL 非法`)
         const data = Array.isArray(b.data)
           ? b.data.map((x) => {
               const r = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
@@ -162,11 +164,15 @@ function validateBodyBlocks(raw: unknown): BodyBlock[] {
               return { label, value }
             }).filter((x) => x.label && (x.value !== '' && x.value !== null)).slice(0, 50)
           : []
-        if (!data.length) throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表至少需 1 行数据`)
+        // 后台「图片与图表」以上传图表图片为主：图片化图表允许结构化 data 为空；否则至少需 1 行数据
+        if (!imageUrl && !data.length) {
+          throw new AppError(400, 'VALIDATION_ERROR', `正文第 ${i + 1} 个信息图表须上传图表图片或至少填写 1 行数据`)
+        }
         return {
           type: 'chart' as const,
           chartType,
           ...(str(b.title) ? { title: str(b.title) } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
           data,
           ...(str(b.caliber) ? { caliber: str(b.caliber) } : {}),
           ...(str(b.unit) ? { unit: str(b.unit) } : {}),

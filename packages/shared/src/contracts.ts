@@ -45,6 +45,41 @@ export const API_PATHS = {
   adminArticleSync: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/sync`,
   adminArticleSyncRunPattern: '/api/admin/articles/:id/sync/run',
   adminArticleSyncRun: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/sync/run`,
+
+  /** 后台管理扩展：板块配置 */
+  adminSections: '/api/admin/sections',
+  /** 后台管理扩展：按文章归档的媒体资源（图片 / 图表图片） */
+  adminMedia: '/api/admin/media',
+  adminMediaUpload: '/api/admin/media/upload',
+  /** 公开媒体文件读取（H5 展示文章图片/图表，无需登录） */
+  mediaFilePattern: '/api/media/:id/file',
+  mediaFile: (id: string) => `/api/media/${encodeURIComponent(id)}/file`,
+  adminMediaDelete: (id: string) => `/api/admin/media/${encodeURIComponent(id)}`,
+  /** 后台管理扩展：H5 用户行为查询 */
+  adminUserEvents: '/api/admin/user-events',
+  /** H5 公开行为上报（收藏 / 分享 / 阅读） */
+  userEvents: '/api/events',
+  /** 后台管理扩展：AI 语音音色配置与缓存 */
+  adminVoiceSettings: '/api/admin/voice/settings',
+  adminVoiceQualityPattern: '/api/admin/articles/:id/voice/quality',
+  adminVoiceQuality: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/voice/quality`,
+  adminVoiceCache: '/api/admin/voice/cache',
+  adminVoiceCacheClear: '/api/admin/voice/cache/clear',
+  /** 后台管理扩展：发布管理动作 */
+  adminArticlePublishNowPattern: '/api/admin/articles/:id/publish-now',
+  adminArticlePublishNow: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/publish-now`,
+  adminArticleSchedulePattern: '/api/admin/articles/:id/schedule',
+  adminArticleSchedule: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/schedule`,
+  adminArticleScheduleCancelPattern: '/api/admin/articles/:id/schedule/cancel',
+  adminArticleScheduleCancel: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/schedule/cancel`,
+  adminArticleTakedownPattern: '/api/admin/articles/:id/takedown',
+  adminArticleTakedown: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/takedown`,
+  adminArticleTrashPattern: '/api/admin/articles/:id/trash',
+  adminArticleTrash: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/trash`,
+  adminArticleRestorePattern: '/api/admin/articles/:id/restore',
+  adminArticleRestore: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/restore`,
+  adminArticlePurgePattern: '/api/admin/articles/:id/purge',
+  adminArticlePurge: (id: string) => `/api/admin/articles/${encodeURIComponent(id)}/purge`,
 } as const
 
 export interface LoginRequest {

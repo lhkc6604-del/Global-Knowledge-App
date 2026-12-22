@@ -18,15 +18,41 @@ import {
   type ArticleQuery,
   type AuditLog,
   type AuthUser,
+  type MediaAsset,
+  type MediaKind,
   type Paged,
   type PublishAction,
   type PublishStatus,
   type SectionMeta,
   type AudioReading,
+  type UserEvent,
+  type UserEventType,
+  type VoiceCacheEntry,
+  type VoiceQualityReport,
+  type VoiceSettings,
 } from '@gka/shared'
 import { AppError, assertAudioPublishable, assertPublishable } from '../validation.js'
 import { mockTtsAdapter } from '../services/tts/mockAdapter.js'
-import { dbAppendAuditLog, dbListArticles, dbListAuditLogs, dbSaveArticle, openDatabase, type DbHandle } from './db.js'
+import {
+  DEFAULT_VOICE_SETTINGS,
+  dbAppendAuditLog,
+  dbDeleteMedia,
+  dbGetMedia,
+  dbGetVoiceSettings,
+  dbInsertEvent,
+  dbInsertMedia,
+  dbListArticles,
+  dbListAuditLogs,
+  dbListEvents,
+  dbListMedia,
+  dbListSections,
+  dbSaveArticle,
+  dbSaveVoiceSettings,
+  dbUpdateSection,
+  openDatabase,
+  type DbHandle,
+  type MediaRow,
+} from './db.js'
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
@@ -76,13 +102,29 @@ export interface StoreOptions {
 interface Persistence {
   loadArticles(): Article[]
   saveArticle(article: Article): void
+  deleteArticle(id: string): void
   loadLogs(): AuditLog[]
   appendLog(log: AuditLog): void
+  /* 后台扩展持久化 */
+  insertMedia(asset: Omit<MediaAsset, 'url'>, data: Buffer): MediaAsset
+  listMedia(articleId?: string, kind?: MediaKind): MediaAsset[]
+  getMedia(id: string): MediaRow | undefined
+  deleteMedia(id: string): boolean
+  insertEvent(event: UserEvent): void
+  listEvents(filter: { type?: UserEventType; visitorId?: string; articleId?: string; limit?: number }): UserEvent[]
+  listSections(): SectionMeta[]
+  updateSection(section: SectionMeta): void
+  getVoiceSettings(): VoiceSettings
+  saveVoiceSettings(settings: VoiceSettings): void
 }
 
 function memoryPersistence(): Persistence {
   let articles: Article[] = clone(MOCK_ARTICLES)
   let logs: AuditLog[] = clone(MOCK_AUDIT_LOGS)
+  let media: Array<{ asset: Omit<MediaAsset, 'url'>; data: Buffer }> = []
+  let events: UserEvent[] = []
+  let sections: SectionMeta[] = clone(MOCK_SECTIONS)
+  let voiceSettings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS }
   return {
     loadArticles: () => articles,
     saveArticle: (a) => {
@@ -90,8 +132,37 @@ function memoryPersistence(): Persistence {
       if (idx >= 0) articles[idx] = clone(a)
       else articles.unshift(clone(a))
     },
+    deleteArticle: (id) => { articles = articles.filter((x) => x.id !== id) },
     loadLogs: () => logs,
     appendLog: (l) => { logs.unshift(clone(l)) },
+    insertMedia: (asset, data) => {
+      media.unshift({ asset: clone(asset), data })
+      return { ...clone(asset), url: `/api/media/${encodeURIComponent(asset.id)}/file` }
+    },
+    listMedia: (articleId, kind) => media
+      .filter((m) => (!articleId || m.asset.articleId === articleId) && (!kind || m.asset.kind === kind))
+      .map((m) => ({ ...clone(m.asset), url: `/api/media/${encodeURIComponent(m.asset.id)}/file` })),
+    getMedia: (id) => {
+      const m = media.find((x) => x.asset.id === id)
+      if (!m) return undefined
+      const asset = { ...clone(m.asset), url: `/api/media/${encodeURIComponent(id)}/file` }
+      return { asset, data: Buffer.from(m.data) }
+    },
+    deleteMedia: (id) => {
+      const before = media.length
+      media = media.filter((m) => m.asset.id !== id)
+      return media.length < before
+    },
+    insertEvent: (e) => { events.unshift(clone(e)) },
+    listEvents: (filter) => events.filter((e) =>
+      (!filter.type || e.type === filter.type)
+      && (!filter.visitorId || e.visitorId === filter.visitorId)
+      && (!filter.articleId || e.articleId === filter.articleId),
+    ).slice(0, filter.limit || 200),
+    listSections: () => clone(sections).sort((a, b) => a.order - b.order),
+    updateSection: (s) => { sections = sections.map((x) => x.key === s.key ? clone(s) : x) },
+    getVoiceSettings: () => clone(voiceSettings),
+    saveVoiceSettings: (v) => { voiceSettings = clone(v) },
   }
 }
 
@@ -103,8 +174,19 @@ function sqlitePersistence(filePath: string): { persistence: Persistence; handle
     persistence: {
       loadArticles: () => dbListArticles(db),
       saveArticle: (a) => dbSaveArticle(db, a),
+      deleteArticle: (id) => { db.prepare('DELETE FROM articles WHERE id = ?').run(id) },
       loadLogs: () => dbListAuditLogs(db),
       appendLog: (l) => dbAppendAuditLog(db, l),
+      insertMedia: (asset, data) => dbInsertMedia(db, asset, data),
+      listMedia: (articleId, kind) => dbListMedia(db, articleId, kind),
+      getMedia: (id) => dbGetMedia(db, id),
+      deleteMedia: (id) => dbDeleteMedia(db, id),
+      insertEvent: (e) => dbInsertEvent(db, e),
+      listEvents: (filter) => dbListEvents(db, filter),
+      listSections: () => dbListSections(db),
+      updateSection: (s) => dbUpdateSection(db, s),
+      getVoiceSettings: () => dbGetVoiceSettings(db),
+      saveVoiceSettings: (v) => dbSaveVoiceSettings(db, v),
     },
   }
 }
@@ -135,6 +217,61 @@ export interface Store {
     recentLogs: AuditLog[]
   }
   findUser(username: string, password: string): AuthUser | undefined
+
+  /* ===== 后台管理系统扩展接口 ===== */
+  listTrash(params: URLSearchParams): Paged<Article>
+  publishNow(id: string, actor: Actor): Article
+  schedule(id: string, scheduledAt: string, actor: Actor): Article
+  cancelSchedule(id: string, actor: Actor): Article
+  scheduleTick(): number
+  takedown(id: string, actor: Actor, reason: string): Article
+  trash(id: string, actor: Actor): Article
+  restore(id: string, actor: Actor): Article
+  purge(id: string, actor: Actor): void
+  uploadMedia(input: {
+    articleId: string
+    kind: MediaKind
+    filename: string
+    mimeType: string
+    sizeBytes: number
+    alt?: string
+    caption?: string
+    sourceNote?: string
+    data: Buffer
+  }, actor: Actor): MediaAsset
+  listMedia(articleId?: string, kind?: MediaKind): MediaAsset[]
+  getMedia(id: string): MediaRow | undefined
+  deleteMedia(id: string, actor: Actor): boolean
+  recordEvent(input: {
+    visitorId: string
+    type: UserEventType
+    articleId: string
+    meta?: UserEvent['meta']
+  }): UserEvent
+  listEvents(filter: { type?: UserEventType; visitorId?: string; articleId?: string; limit?: number }): UserEvent[]
+  eventStats(): {
+    total: number
+    favorites: number
+    shares: number
+    reads: number
+    visitors: number
+    topArticles: Array<{ articleId: string; title: string; favorites: number; shares: number; reads: number }>
+  }
+  updateSection(section: SectionMeta, actor: Actor): SectionMeta
+  getVoiceSettings(): VoiceSettings
+  saveVoiceSettings(settings: VoiceSettings, actor: Actor): VoiceSettings
+  voiceQuality(id: string): VoiceQualityReport
+  listVoiceCache(): VoiceCacheEntry[]
+  clearVoiceCache(articleId?: string): number
+  adminMetrics(): {
+    mediaCount: number
+    eventCount: number
+    voiceReadyCount: number
+    voiceStaleCount: number
+    scheduledCount: number
+    trashCount: number
+    sectionCount: number
+  }
 }
 
 export function createStore(options: StoreOptions = {}): Store {
@@ -212,19 +349,19 @@ function buildStore(p: Persistence, syncDelayMs: number): Store {
 
   return {
     listSections(): SectionMeta[] {
-      return [...MOCK_SECTIONS].sort((a, b) => a.order - b.order)
+      return p.listSections()
     },
 
-    /** 公开接口：仅已发布且已同步（决策 C：60 秒延迟后可见），草稿/待审核/已退回/待同步绝不泄漏 */
+    /** 公开接口：仅已发布且已同步（决策 C：60 秒延迟后可见），草稿/待审核/已退回/待同步/回收站/下架绝不泄漏 */
     listPublic(params: URLSearchParams): Paged<Article> {
       const q = parseQuery(params)
-      const visible = allArticles().filter((a) => a.status === 'published' && a.syncStatus === 'synced')
+      const visible = allArticles().filter((a) => a.status === 'published' && a.syncStatus === 'synced' && !a.inTrash)
       const filtered = sortArticles(filterArticles(visible, q), q.sort)
       return paginate(filtered, q.page!, q.pageSize!)
     },
 
     getPublicById(id: string): Article | undefined {
-      return allArticles().find((a) => a.id === id && a.status === 'published' && a.syncStatus === 'synced')
+      return allArticles().find((a) => a.id === id && a.status === 'published' && a.syncStatus === 'synced' && !a.inTrash)
     },
 
     /** 管理端接口：可查全部状态，支持筛选/搜索/分页/排序 */
@@ -436,6 +573,341 @@ function buildStore(p: Persistence, syncDelayMs: number): Store {
       if (password !== 'change-me') return undefined
       return MOCK_USERS.find((u) => u.username === username)
     },
+
+    /* ===== 后台管理系统扩展实现 ===== */
+
+    listTrash(params: URLSearchParams): Paged<Article> {
+      const q = parseQuery(params)
+      const filtered = sortArticles(filterArticles(allArticles().filter((a) => a.inTrash), q), q.sort)
+      return paginate(filtered, q.page!, q.pageSize!)
+    },
+
+    /** 立即发布（免审核直达发布态，仍严格走发布门禁与 60 秒同步机制） */
+    publishNow(id: string, actor: Actor): Article {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      if (a.inTrash) throw new AppError(409, 'INVALID_TRANSITION', '回收站文章须先恢复')
+      if (a.status === 'published') throw new AppError(409, 'INVALID_TRANSITION', '文章已发布')
+      assertPublishable(a)
+      const now = new Date()
+      const nowIso = now.toISOString()
+      a.status = 'published'
+      a.publishedAt = nowIso
+      a.updatedAt = nowIso
+      a.updatedBy = actor.displayName
+      a.scheduledAt = undefined
+      a.rejectReason = undefined
+      a.syncStatus = syncDelayMs <= 0 ? 'synced' : 'pending'
+      a.syncAt = syncDelayMs <= 0 ? nowIso : new Date(now.getTime() + syncDelayMs).toISOString()
+      p.saveArticle(a)
+      log(actor, 'publish_now', a, '后台立即发布（免审核，仍执行门禁与 60 秒同步）')
+      return a
+    },
+
+    schedule(id: string, scheduledAt: string, actor: Actor): Article {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      if (a.inTrash) throw new AppError(409, 'INVALID_TRANSITION', '回收站文章须先恢复')
+      if (a.status === 'published') throw new AppError(409, 'INVALID_TRANSITION', '已发布文章不可再设定时发布')
+      const when = Date.parse(scheduledAt)
+      if (!Number.isFinite(when) || when <= Date.now()) {
+        throw new AppError(400, 'VALIDATION_ERROR', '定时发布时间须为未来时间')
+      }
+      a.scheduledAt = new Date(when).toISOString()
+      a.updatedAt = new Date().toISOString()
+      a.updatedBy = actor.displayName
+      p.saveArticle(a)
+      log(actor, 'schedule', a, `定时发布：${a.scheduledAt}`)
+      return a
+    },
+
+    cancelSchedule(id: string, actor: Actor): Article {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      a.scheduledAt = undefined
+      a.updatedAt = new Date().toISOString()
+      a.updatedBy = actor.displayName
+      p.saveArticle(a)
+      log(actor, 'schedule_cancel', a, '取消定时发布')
+      return a
+    },
+
+    /** 定时发布到期扫描：到期文章须通过同一发布门禁才发布，不绕过规则 */
+    scheduleTick(): number {
+      const now = Date.now()
+      let count = 0
+      const actor: Actor = { username: 'system', displayName: '定时发布任务', role: 'admin' }
+      for (const a of allArticles()) {
+        if (!a.scheduledAt || a.inTrash || a.status === 'published') continue
+        if (Date.parse(a.scheduledAt) > now) continue
+        const scheduledIso = a.scheduledAt
+        try {
+          assertPublishable(a)
+          const nowIso = new Date().toISOString()
+          a.status = 'published'
+          a.publishedAt = nowIso
+          a.updatedAt = nowIso
+          a.updatedBy = actor.displayName
+          a.scheduledAt = undefined
+          a.rejectReason = undefined
+          a.syncStatus = syncDelayMs <= 0 ? 'synced' : 'pending'
+          a.syncAt = syncDelayMs <= 0 ? nowIso : new Date(now + syncDelayMs).toISOString()
+          p.saveArticle(a)
+          log(actor, 'publish_now', a, `定时发布到期自动发布（原定 ${scheduledIso}）`)
+          count++
+        } catch (e) {
+          a.scheduledAt = undefined
+          p.saveArticle(a)
+          log(actor, 'schedule_cancel', a, `定时发布门禁未通过，已取消：${e instanceof Error ? e.message : String(e)}`)
+        }
+      }
+      return count
+    },
+
+    /** 紧急下架：立即从 H5 公开端移除，回到草稿并记录原因 */
+    takedown(id: string, actor: Actor, reason: string): Article {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      if (a.status !== 'published') throw new AppError(409, 'INVALID_TRANSITION', '仅已发布文章可紧急下架')
+      if (!reason || reason.trim().length < 2) throw new AppError(400, 'REASON_REQUIRED', '紧急下架必须填写原因')
+      a.status = 'draft'
+      a.publishedAt = undefined
+      a.takedownAt = new Date().toISOString()
+      a.syncStatus = 'blocked'
+      a.syncAt = undefined
+      a.updatedAt = a.takedownAt
+      a.updatedBy = actor.displayName
+      p.saveArticle(a)
+      log(actor, 'takedown', a, `紧急下架：${reason.trim()}`)
+      return a
+    },
+
+    trash(id: string, actor: Actor): Article {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      if (a.status === 'published') {
+        a.status = 'draft'
+        a.publishedAt = undefined
+        a.syncStatus = 'blocked'
+        a.syncAt = undefined
+      }
+      a.inTrash = true
+      a.updatedAt = new Date().toISOString()
+      a.updatedBy = actor.displayName
+      p.saveArticle(a)
+      log(actor, 'trash', a, '移入回收站')
+      return a
+    },
+
+    restore(id: string, actor: Actor): Article {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      a.inTrash = false
+      a.updatedAt = new Date().toISOString()
+      a.updatedBy = actor.displayName
+      p.saveArticle(a)
+      log(actor, 'restore', a, '从回收站恢复')
+      return a
+    },
+
+    purge(id: string, actor: Actor): void {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      if (!a.inTrash) throw new AppError(409, 'INVALID_TRANSITION', '仅回收站文章可彻底删除')
+      p.deleteArticle(id)
+      for (const m of p.listMedia(id)) p.deleteMedia(m.id)
+      log(actor, 'purge', a, '彻底删除文章及其媒体资源')
+    },
+
+    uploadMedia(input, actor: Actor): MediaAsset {
+      if (!allArticles().some((a) => a.id === input.articleId)) {
+        throw new AppError(404, 'NOT_FOUND', '关联文章不存在，请先创建文章草稿')
+      }
+      const allowed: Record<string, string[]> = {
+        image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'],
+        chart: ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'],
+      }
+      if (!allowed[input.kind]?.includes(input.mimeType)) {
+        throw new AppError(400, 'VALIDATION_ERROR', `不支持的${input.kind === 'chart' ? '图表' : '图片'}格式：${input.mimeType}`)
+      }
+      if (input.kind === 'chart' && !input.sourceNote?.trim()) {
+        throw new AppError(400, 'VALIDATION_ERROR', '信息图表图片须填写数据来源说明')
+      }
+      const id = `media-${Date.now().toString(36)}-${(seq++).toString(36)}`
+      const asset = p.insertMedia({
+        id,
+        articleId: input.articleId,
+        kind: input.kind,
+        filename: input.filename,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        ...(input.alt ? { alt: input.alt } : {}),
+        ...(input.caption ? { caption: input.caption } : {}),
+        ...(input.sourceNote ? { sourceNote: input.sourceNote } : {}),
+        createdAt: new Date().toISOString(),
+        createdBy: actor.displayName,
+      }, input.data)
+      const related = allArticles().find((a) => a.id === input.articleId)!
+      log(actor, 'update', related, `上传${input.kind === 'chart' ? '信息图表图片' : '图片'}：${input.filename}`)
+      return asset
+    },
+
+    listMedia: (articleId, kind) => p.listMedia(articleId, kind),
+    getMedia: (id) => p.getMedia(id),
+    deleteMedia(id, actor: Actor): boolean {
+      const row = p.getMedia(id)
+      if (!row) return false
+      const ok = p.deleteMedia(id)
+      if (ok) {
+        const related = allArticles().find((a) => a.id === row.asset.articleId)
+        if (related) log(actor, 'update', related, `删除媒体资源：${row.asset.filename}`)
+      }
+      return ok
+    },
+
+    recordEvent(input): UserEvent {
+      const a = allArticles().find((x) => x.id === input.articleId)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      const event: UserEvent = {
+        id: `evt-${Date.now().toString(36)}-${(seq++).toString(36)}`,
+        visitorId: input.visitorId,
+        type: input.type,
+        articleId: input.articleId,
+        articleTitle: a.title,
+        timestamp: new Date().toISOString(),
+        ...(input.meta ? { meta: input.meta } : {}),
+      }
+      p.insertEvent(event)
+      return event
+    },
+
+    listEvents: (filter) => p.listEvents(filter),
+    eventStats() {
+      const events = p.listEvents({ limit: 1000 })
+      const articles = allArticles()
+      const titleOf = (id: string) => articles.find((a) => a.id === id)?.title || id
+      const byArticle = new Map<string, { articleId: string; title: string; favorites: number; shares: number; reads: number }>()
+      let favorites = 0, shares = 0, reads = 0
+      const visitors = new Set<string>()
+      // 按时间正序累计，确保「收藏 → 取消收藏」净值为 0
+      for (const e of [...events].sort((a, b) => a.timestamp.localeCompare(b.timestamp))) {
+        visitors.add(e.visitorId)
+        const row = byArticle.get(e.articleId) || { articleId: e.articleId, title: titleOf(e.articleId), favorites: 0, shares: 0, reads: 0 }
+        if (e.type === 'favorite') { favorites++; row.favorites++ }
+        else if (e.type === 'unfavorite') { favorites = Math.max(0, favorites - 1); row.favorites = Math.max(0, row.favorites - 1) }
+        else if (e.type === 'share') { shares++; row.shares++ }
+        else if (e.type === 'read') { reads++; row.reads++ }
+        byArticle.set(e.articleId, row)
+      }
+      return {
+        total: events.length,
+        favorites,
+        shares,
+        reads,
+        visitors: visitors.size,
+        topArticles: [...byArticle.values()].sort((a, b) => (b.reads + b.favorites + b.shares) - (a.reads + a.favorites + a.shares)).slice(0, 10),
+      }
+    },
+
+    updateSection(section, actor: Actor): SectionMeta {
+      const exists = p.listSections().find((s) => s.key === section.key)
+      if (!exists) throw new AppError(404, 'NOT_FOUND', '板块不存在')
+      const next: SectionMeta = {
+        key: section.key,
+        title: section.title?.trim() || exists.title,
+        subtitle: section.subtitle?.trim() || exists.subtitle,
+        order: Number.isInteger(section.order) ? section.order : exists.order,
+      }
+      p.updateSection(next)
+      log(actor, 'update', { id: 'section', title: `板块配置：${next.title}` } as Article, '更新板块配置')
+      return next
+    },
+
+    getVoiceSettings: () => p.getVoiceSettings(),
+    saveVoiceSettings(settings, actor: Actor): VoiceSettings {
+      const rate = Number(settings.rate)
+      const pitch = Number(settings.pitch)
+      const volume = Number(settings.volume)
+      if (!Number.isFinite(rate) || rate < 0.5 || rate > 2) throw new AppError(400, 'VALIDATION_ERROR', '语速需在 0.5~2.0 之间')
+      if (!Number.isFinite(pitch) || pitch < -1 || pitch > 1) throw new AppError(400, 'VALIDATION_ERROR', '音调需在 -1~1 之间')
+      if (!Number.isFinite(volume) || volume < 0 || volume > 1) throw new AppError(400, 'VALIDATION_ERROR', '音量需在 0~1 之间')
+      if (!['mp3', 'wav'].includes(settings.format)) throw new AppError(400, 'VALIDATION_ERROR', '输出格式仅支持 mp3/wav')
+      const next: VoiceSettings = {
+        voiceId: String(settings.voiceId || 'placeholder-neutral').slice(0, 60),
+        rate, pitch, volume, format: settings.format,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor.displayName,
+      }
+      p.saveVoiceSettings(next)
+      return next
+    },
+
+    /** 质量检测：校验语音就绪、版本一致、分段与时间轴完整 */
+    voiceQuality(id: string): VoiceQualityReport {
+      const a = allArticles().find((x) => x.id === id)
+      if (!a) throw new AppError(404, 'NOT_FOUND', '文章不存在')
+      const v = a.audioReading
+      const checks: VoiceQualityReport['checks'] = [
+        { name: '语音状态就绪', passed: v?.status === 'ready', detail: `当前状态：${v?.status || 'none'}` },
+        { name: '正文版本一致', passed: v?.contentHash === a.contentHash && Boolean(a.contentHash), detail: `语音 ${v?.contentHash || '空'} / 正文 ${a.contentHash || '空'}` },
+        { name: '朗读分段完整', passed: (v?.segments?.length || 0) > 0, detail: `${v?.segments?.length || 0} 个分段` },
+        { name: '时间轴递增', passed: (v?.segments || []).every((s, i, arr) => s.startMs >= 0 && s.endMs > s.startMs && (i === 0 || s.startMs >= arr[i - 1].startMs)), detail: '校验 startMs / endMs' },
+        { name: '朗读文本非空', passed: (v?.segments || []).every((s) => s.text.trim().length > 0), detail: '每段均须含朗读文本' },
+        { name: '音频资源地址', passed: Boolean(v?.audioUrl), detail: v?.audioUrl || '无（占位 TTS）' },
+      ]
+      return {
+        articleId: id,
+        status: v?.status || 'none',
+        passed: checks.every((c) => c.passed),
+        checks,
+        checkedAt: new Date().toISOString(),
+      }
+    },
+
+    listVoiceCache(): VoiceCacheEntry[] {
+      return allArticles().map((a) => ({
+        articleId: a.id,
+        title: a.title,
+        status: a.audioReading?.status || 'none',
+        contentHash: a.audioReading?.contentHash || '',
+        version: a.audioReading?.version || 0,
+        segmentCount: a.audioReading?.segments?.length || 0,
+        durationMs: a.audioReading?.durationMs,
+        audioUrl: a.audioReading?.audioUrl,
+        consistent: isVoiceConsistent(a),
+        updatedAt: a.audioReading?.updatedAt,
+      }))
+    },
+
+    /** 清理语音缓存：将目标文章的语音置为 none；正文锁不变，须重新生成后才可发布 */
+    clearVoiceCache(articleId?: string): number {
+      let count = 0
+      for (const a of allArticles()) {
+        if (articleId && a.id !== articleId) continue
+        if (!a.audioReading || a.audioReading.status === 'none') continue
+        a.audioReading = {
+          status: 'none', contentHash: a.contentHash, segments: [],
+          version: (a.audioReading.version || 0) + 1, updatedAt: new Date().toISOString(),
+        }
+        a.syncStatus = 'blocked'
+        p.saveArticle(a)
+        count++
+      }
+      return count
+    },
+
+    adminMetrics() {
+      const list = allArticles()
+      return {
+        mediaCount: p.listMedia().length,
+        eventCount: p.listEvents({ limit: 1000 }).length,
+        voiceReadyCount: list.filter((a) => a.audioReading?.status === 'ready').length,
+        voiceStaleCount: list.filter((a) => a.audioReading?.status === 'stale' || a.audioReading?.status === 'none').length,
+        scheduledCount: list.filter((a) => Boolean(a.scheduledAt) && !a.inTrash).length,
+        trashCount: list.filter((a) => a.inTrash).length,
+        sectionCount: p.listSections().length,
+      }
+    },
   }
 }
 
@@ -449,5 +921,13 @@ function actionLabel(action: PublishAction): string {
     withdraw: '撤回为草稿',
     voice_generate: '生成语音',
     sync: '同步',
+    publish_now: '立即发布',
+    schedule: '定时发布',
+    schedule_cancel: '取消定时发布',
+    takedown: '紧急下架',
+    trash: '移入回收站',
+    restore: '从回收站恢复',
+    purge: '彻底删除',
+    voice_config: '语音配置',
   }[action]
 }

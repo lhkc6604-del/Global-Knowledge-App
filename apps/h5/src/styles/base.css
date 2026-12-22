@@ -129,6 +129,7 @@ button { cursor: pointer; }
 .blk-chart { margin: 18px 0; border: 1px solid var(--gka-border); border-radius: var(--gka-radius-sm); padding: 12px; background: var(--gka-surface); }
 .blk-chart-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
 .blk-chart-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 10px; color: var(--gka-text-muted); margin-bottom: 8px; }
+.blk-chart-img { width: 100%; height: auto; display: block; border-radius: var(--gka-radius-sm); }
 .blk-chart-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .blk-chart-table th, .blk-chart-table td { border-bottom: 1px solid var(--gka-border); padding: 6px 8px; text-align: left; }
 .blk-chart-table th { color: var(--gka-text-muted); font-weight: 700; font-size: 10px; }

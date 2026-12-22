@@ -38,6 +38,89 @@ export type PublishAction =
   | 'withdraw'
   | 'voice_generate'
   | 'sync'
+  /** 后台管理扩展动作 */
+  | 'publish_now'
+  | 'schedule'
+  | 'schedule_cancel'
+  | 'takedown'
+  | 'trash'
+  | 'restore'
+  | 'purge'
+  | 'voice_config'
+
+/** 按文章归档的媒体资源种类（后台「图片与图表」） */
+export type MediaKind = 'image' | 'chart'
+
+/** 按文章单独上传的图片 / 图表资源 */
+export interface MediaAsset {
+  id: string
+  articleId: string
+  kind: MediaKind
+  filename: string
+  /** 站内静态路径，如 /api/admin/media/:id/file */
+  url: string
+  mimeType: string
+  sizeBytes: number
+  alt?: string
+  caption?: string
+  /** 图表图片的数据来源说明（图表图片必填） */
+  sourceNote?: string
+  createdAt: string
+  createdBy: string
+}
+
+/** H5 用户行为类型（后台「用户管理」可查询；无社交元素） */
+export type UserEventType = 'favorite' | 'unfavorite' | 'share' | 'read'
+
+/** H5 用户行为记录 */
+export interface UserEvent {
+  id: string
+  /** 匿名访客标识（localStorage 生成，未引入真实账号体系） */
+  visitorId: string
+  type: UserEventType
+  articleId: string
+  articleTitle: string
+  timestamp: string
+  meta?: { channel?: string; note?: string }
+}
+
+/** 全局 AI 语音音色配置（占位 TTS 下仅保存配置，不产生真实音频） */
+export interface VoiceSettings {
+  voiceId: string
+  /** 语速倍率 0.5~2.0 */
+  rate: number
+  /** 音调 -1~1 */
+  pitch: number
+  /** 音量 0~1 */
+  volume: number
+  /** 输出格式标识 */
+  format: 'mp3' | 'wav'
+  updatedAt: string
+  updatedBy: string
+}
+
+/** 单篇 AI 语音质量检测报告 */
+export interface VoiceQualityReport {
+  articleId: string
+  status: VoiceStatus
+  passed: boolean
+  checks: Array<{ name: string; passed: boolean; detail: string }>
+  checkedAt: string
+}
+
+/** AI 语音缓存条目 */
+export interface VoiceCacheEntry {
+  articleId: string
+  title: string
+  status: VoiceStatus
+  contentHash: string
+  version: number
+  segmentCount: number
+  durationMs?: number
+  audioUrl?: string
+  consistent: boolean
+  updatedAt?: string
+}
 
 export interface SectionMeta {
   key: SectionKey
@@ -93,7 +176,9 @@ export type BodyBlock =
       type: 'chart'
       chartType: ChartType
       title?: string
-      /** 图表数据（结构化，按 chartType 解释；渲染层按能力适配） */
+      /** 后台「图片与图表」上传的图表图片（图片化图表优先渲染此图） */
+      imageUrl?: string
+      /** 图表数据（结构化，按 chartType 解释；渲染层按能力适配；图片化图表可为空） */
       data: Array<{ label: string; value: string | number }>
       /** 数据口径 */
       caliber?: string
@@ -181,6 +266,12 @@ export interface Article {
   updatedAt: string
   /** 发布时间（仅 published 有值） */
   publishedAt?: string
+  /** 后台扩展：定时发布时间（ISO 字符串，到期自动走发布门禁并发布） */
+  scheduledAt?: string
+  /** 后台扩展：紧急下架时间 */
+  takedownAt?: string
+  /** 后台扩展：回收站标记（仍保留原 status，不破坏既有状态机） */
+  inTrash?: boolean
   /** 创建/最后操作者（模拟鉴权身份，仅后台审计，不对用户展示） */
   createdBy?: string
   updatedBy?: string

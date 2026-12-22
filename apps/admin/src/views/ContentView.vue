@@ -77,6 +77,14 @@ async function runAction(article: Article, action: PublishAction, reason?: strin
     update: '保存',
     voice_generate: '生成语音',
     sync: '同步',
+    publish_now: '立即发布',
+    schedule: '定时发布',
+    schedule_cancel: '取消定时发布',
+    takedown: '紧急下架',
+    trash: '移入回收站',
+    restore: '从回收站恢复',
+    purge: '彻底删除',
+    voice_config: '语音配置',
   }
   // 发布/撤回等高影响操作需明确确认
   if (action === 'approve' || action === 'withdraw') {

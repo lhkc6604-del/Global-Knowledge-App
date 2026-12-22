@@ -1,9 +1,6 @@
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import cors from 'cors'
-import {
-  API_PATHS,
-  type ApiResponse,
-} from '@gka/shared'
+import { API_PATHS, type ApiResponse } from '@gka/shared'
 import { loadConfig, type ServerConfig } from './config.js'
 import { createSqliteStore, createStore, type Actor, type Store } from './data/store.js'
 import { AppError, type TransitionAction, parseAction, parseRejectReason, validateArticleInput } from './validation.js'
@@ -42,15 +39,21 @@ function requireActor(req: Request): Actor {
   return { role, username, displayName }
 }
 
+function requireAdmin(req: Request): Actor {
+  const actor = requireActor(req)
+  if (actor.role !== 'admin') throw new AppError(403, 'FORBIDDEN', '仅管理员可执行该操作')
+  return actor
+}
+
 export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Express {
   const activeStore = store ?? (cfg.dataSource === 'real'
     ? createSqliteStore(cfg.sqlitePath, { syncDelayMs: cfg.syncDelayMs })
     : createStore({ syncDelayMs: cfg.syncDelayMs }))
   const app = express()
   app.use(cors())
-  app.use(express.json())
+  // 图片/图表以上传方式入库（base64 JSON），放宽请求体上限至 12MB
+  app.use(express.json({ limit: '12mb' }))
 
-  // 统一异步/同步错误处理，保证所有错误响应形状一致
   const handle = (fn: (req: Request, res: Response, next: NextFunction) => void | Promise<void>) =>
     (req: Request, res: Response, next: NextFunction) => {
       Promise.resolve(fn(req, res, next)).catch(next)
@@ -64,7 +67,7 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
       {
         status: 'ok' as const,
         service: 'gka-server',
-        version: '0.3.0',
+        version: '0.4.0',
         dataSource: cfg.dataSource,
         uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
       },
@@ -80,9 +83,7 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
 
   app.get(API_PATHS.articleDetailPattern, handle((req, res) => {
     const article = activeStore.getPublicById(req.params.id)
-    if (!article) {
-      throw new AppError(404, 'NOT_FOUND', '文章不存在或未发布')
-    }
+    if (!article) throw new AppError(404, 'NOT_FOUND', '文章不存在或未发布')
     respond(res, article, cfg)
   }))
 
@@ -91,6 +92,36 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
     const article = activeStore.getPublicById(req.params.id)
     if (!article) throw new AppError(404, 'NOT_FOUND', '文章不存在或未发布')
     respond(res, article.audioReading, cfg)
+  }))
+
+  /** 后台媒体资源：H5 与后台统一读取图片/图表文件 */
+  app.get(API_PATHS.mediaFilePattern, handle((req, res) => {
+    const row = activeStore.getMedia(req.params.id)
+    if (!row) throw new AppError(404, 'NOT_FOUND', '媒体资源不存在')
+    res.setHeader('Content-Type', row.asset.mimeType)
+    res.setHeader('Cache-Control', 'public, max-age=86400')
+    res.send(row.data)
+  }))
+
+  /** H5 用户行为上报：收藏 / 取消收藏 / 分享 / 阅读，落统一数据库供后台查询 */
+  app.post(API_PATHS.userEvents, handle((req, res) => {
+    const { visitorId, type, articleId, meta } = req.body || {}
+    if (typeof visitorId !== 'string' || !visitorId.trim() || visitorId.length > 100) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'visitorId 必填')
+    }
+    if (!['favorite', 'unfavorite', 'share', 'read'].includes(type)) {
+      throw new AppError(400, 'VALIDATION_ERROR', '行为类型不支持')
+    }
+    if (typeof articleId !== 'string' || !articleId.trim()) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'articleId 必填')
+    }
+    const event = activeStore.recordEvent({
+      visitorId: visitorId.trim(),
+      type,
+      articleId: articleId.trim(),
+      ...(meta && typeof meta === 'object' ? { meta } : {}),
+    })
+    respond(res, event, cfg, '行为已记录')
   }))
 
   /* ---------------- 鉴权 ---------------- */
@@ -120,7 +151,7 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
 
   app.get(API_PATHS.adminOverview, handle((_req, res) => {
     requireActor(_req)
-    respond(res, activeStore.overview(), cfg)
+    respond(res, { ...activeStore.overview(), ...activeStore.adminMetrics(), dataSource: cfg.dataSource }, cfg)
   }))
 
   app.get(API_PATHS.adminArticles, handle((req, res) => {
@@ -154,17 +185,6 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
     respond(res, article, cfg, '已保存修改')
   }))
 
-  app.post(API_PATHS.adminArticleActionPattern, handle((req, res) => {
-    const actor = requireActor(req)
-    const action = parseAction(req.params.action)
-    if (!ACTION_ROLES[action].includes(actor.role)) {
-      throw new AppError(403, 'FORBIDDEN', `当前角色「${actor.role}」无权执行「${action}」`)
-    }
-    const reason = action === 'reject' ? parseRejectReason(req.body?.reason) : undefined
-    const article = activeStore.transition(req.params.id, action, actor, reason)
-    respond(res, article, cfg, '状态已更新')
-  }))
-
   /* ---------------- 第五阶段：AI 语音朗读与同步 ---------------- */
 
   app.get(API_PATHS.adminArticleVoicePattern, handle((req, res) => {
@@ -194,10 +214,157 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
   }))
 
   app.post(API_PATHS.adminArticleSyncRunPattern, handle((req, res) => {
-    const actor = requireActor(req)
-    if (actor.role !== 'admin') throw new AppError(403, 'FORBIDDEN', '仅管理员可手动触发同步')
+    const actor = requireAdmin(req)
     const article = activeStore.runSync(req.params.id, actor)
     respond(res, { syncStatus: article.syncStatus, syncAt: article.syncAt }, cfg, '已同步')
+  }))
+
+  /* ---------------- 后台管理系统扩展：板块 / 媒体 / 用户行为 / 语音管理 / 发布管理 ---------------- */
+
+  app.get(API_PATHS.adminSections, handle((req, res) => {
+    requireActor(req)
+    respond(res, activeStore.listSections(), cfg)
+  }))
+
+  app.put(API_PATHS.adminSections, handle((req, res) => {
+    const actor = requireAdmin(req)
+    const s = activeStore.updateSection(req.body, actor)
+    respond(res, s, cfg, '板块配置已保存')
+  }))
+
+  app.get(API_PATHS.adminMedia, handle((req, res) => {
+    requireActor(req)
+    const articleId = typeof req.query.articleId === 'string' ? req.query.articleId : undefined
+    const kind = req.query.kind === 'image' || req.query.kind === 'chart' ? req.query.kind : undefined
+    respond(res, activeStore.listMedia(articleId, kind), cfg)
+  }))
+
+  app.post(API_PATHS.adminMediaUpload, handle((req, res) => {
+    const actor = requireActor(req)
+    const { articleId, kind, filename, mimeType, dataBase64, alt, caption, sourceNote } = req.body || {}
+    if (typeof articleId !== 'string' || !articleId.trim()) throw new AppError(400, 'VALIDATION_ERROR', '须指定关联文章 articleId')
+    if (kind !== 'image' && kind !== 'chart') throw new AppError(400, 'VALIDATION_ERROR', '媒体种类仅支持 image / chart')
+    if (typeof dataBase64 !== 'string' || !dataBase64.trim()) throw new AppError(400, 'VALIDATION_ERROR', '缺少文件内容 dataBase64')
+    const data = Buffer.from(dataBase64, 'base64')
+    if (!data.length || data.length > 8 * 1024 * 1024) throw new AppError(400, 'VALIDATION_ERROR', '文件大小须在 1B~8MB 之间')
+    const asset = activeStore.uploadMedia({
+      articleId: articleId.trim(),
+      kind,
+      filename: typeof filename === 'string' && filename.trim() ? filename.trim().slice(0, 120) : `upload-${Date.now()}`,
+      mimeType: typeof mimeType === 'string' ? mimeType : 'image/png',
+      sizeBytes: data.length,
+      ...(typeof alt === 'string' && alt.trim() ? { alt: alt.trim() } : {}),
+      ...(typeof caption === 'string' && caption.trim() ? { caption: caption.trim() } : {}),
+      ...(typeof sourceNote === 'string' && sourceNote.trim() ? { sourceNote: sourceNote.trim() } : {}),
+      data,
+    }, actor)
+    respond(res, asset, cfg, '上传成功')
+  }))
+
+  app.delete('/api/admin/media/:id', handle((req, res) => {
+    const actor = requireActor(req)
+    const ok = activeStore.deleteMedia(req.params.id, actor)
+    if (!ok) throw new AppError(404, 'NOT_FOUND', '媒体资源不存在')
+    respond(res, { deleted: true }, cfg, '媒体资源已删除')
+  }))
+
+  app.get(API_PATHS.adminUserEvents, handle((req, res) => {
+    requireActor(req)
+    const type = ['favorite', 'unfavorite', 'share', 'read'].includes(String(req.query.type))
+      ? String(req.query.type) as 'favorite' | 'unfavorite' | 'share' | 'read'
+      : undefined
+    const visitorId = typeof req.query.visitorId === 'string' && req.query.visitorId ? req.query.visitorId : undefined
+    const articleId = typeof req.query.articleId === 'string' && req.query.articleId ? req.query.articleId : undefined
+    respond(res, activeStore.listEvents({ type, visitorId, articleId }), cfg)
+  }))
+
+  app.get('/api/admin/user-events/stats', handle((req, res) => {
+    requireActor(req)
+    respond(res, activeStore.eventStats(), cfg)
+  }))
+
+  app.get(API_PATHS.adminVoiceSettings, handle((req, res) => {
+    requireActor(req)
+    respond(res, activeStore.getVoiceSettings(), cfg)
+  }))
+
+  app.put(API_PATHS.adminVoiceSettings, handle((req, res) => {
+    const actor = requireAdmin(req)
+    respond(res, activeStore.saveVoiceSettings(req.body, actor), cfg, '音色配置已保存')
+  }))
+
+  app.get(API_PATHS.adminVoiceQualityPattern, handle((req, res) => {
+    requireActor(req)
+    respond(res, activeStore.voiceQuality(req.params.id), cfg)
+  }))
+
+  app.get(API_PATHS.adminVoiceCache, handle((req, res) => {
+    requireActor(req)
+    respond(res, activeStore.listVoiceCache(), cfg)
+  }))
+
+  app.post(API_PATHS.adminVoiceCacheClear, handle((req, res) => {
+    requireAdmin(req)
+    const articleId = typeof req.body?.articleId === 'string' && req.body.articleId ? req.body.articleId : undefined
+    const cleared = activeStore.clearVoiceCache(articleId)
+    respond(res, { cleared }, cfg, `已清理 ${cleared} 条语音缓存`)
+  }))
+
+  /* 发布管理：回收站 / 立即发布 / 定时发布 / 紧急下架（具体路径必须先于 :action 通配注册） */
+
+  app.get('/api/admin/trash', handle((req, res) => {
+    requireActor(req)
+    respond(res, activeStore.listTrash(new URLSearchParams(req.query as Record<string, string>)), cfg)
+  }))
+
+  app.post(API_PATHS.adminArticlePublishNowPattern, handle((req, res) => {
+    const actor = requireAdmin(req)
+    respond(res, activeStore.publishNow(req.params.id, actor), cfg, '已立即发布（60 秒后对 H5 可见）')
+  }))
+
+  app.post(API_PATHS.adminArticleSchedulePattern, handle((req, res) => {
+    const actor = requireAdmin(req)
+    const scheduledAt = typeof req.body?.scheduledAt === 'string' ? req.body.scheduledAt : ''
+    respond(res, activeStore.schedule(req.params.id, scheduledAt, actor), cfg, '定时发布已设置')
+  }))
+
+  app.post(API_PATHS.adminArticleScheduleCancelPattern, handle((req, res) => {
+    const actor = requireAdmin(req)
+    respond(res, activeStore.cancelSchedule(req.params.id, actor), cfg, '已取消定时发布')
+  }))
+
+  app.post(API_PATHS.adminArticleTakedownPattern, handle((req, res) => {
+    const actor = requireAdmin(req)
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : ''
+    respond(res, activeStore.takedown(req.params.id, actor, reason), cfg, '已紧急下架')
+  }))
+
+  app.post(API_PATHS.adminArticleTrashPattern, handle((req, res) => {
+    const actor = requireActor(req)
+    respond(res, activeStore.trash(req.params.id, actor), cfg, '已移入回收站')
+  }))
+
+  app.post(API_PATHS.adminArticleRestorePattern, handle((req, res) => {
+    const actor = requireActor(req)
+    respond(res, activeStore.restore(req.params.id, actor), cfg, '已从回收站恢复')
+  }))
+
+  app.post(API_PATHS.adminArticlePurgePattern, handle((req, res) => {
+    const actor = requireAdmin(req)
+    activeStore.purge(req.params.id, actor)
+    respond(res, { deleted: true }, cfg, '已彻底删除')
+  }))
+
+  /** 状态流转通配路由（放最后，避免遮挡上面具体动作路径） */
+  app.post(API_PATHS.adminArticleActionPattern, handle((req, res) => {
+    const actor = requireActor(req)
+    const action = parseAction(req.params.action)
+    if (!ACTION_ROLES[action].includes(actor.role)) {
+      throw new AppError(403, 'FORBIDDEN', `当前角色「${actor.role}」无权执行「${action}」`)
+    }
+    const reason = action === 'reject' ? parseRejectReason(req.body?.reason) : undefined
+    const article = activeStore.transition(req.params.id, action, actor, reason)
+    respond(res, article, cfg, '状态已更新')
   }))
 
   // 404 与统一错误：正确区分 API 路径，避免返回 HTML
@@ -220,7 +387,6 @@ export function createApp(cfg: ServerConfig = loadConfig(), store?: Store): Expr
       })
       return
     }
-    // 避免泄漏内部堆栈；记录服务端日志便于排查
     console.error('[gka-server] unexpected error:', err)
     res.status(500).json({
       ok: false,

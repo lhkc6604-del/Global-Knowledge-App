@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { MOCK_SECTIONS, type Article } from '@gka/shared'
 import { api } from '../api/client'
 import { useFavorites } from '../favorites'
+import { reportEvent } from '../events'
 import AudioPlayerBar from '../components/AudioPlayerBar.vue'
 
 /**
@@ -43,6 +44,7 @@ async function load() {
   try {
     const d = await api.article(String(route.params.id))
     article.value = d.data
+    reportEvent('read', d.data.id)
   } catch (e) {
     err.value = `文章不存在或未发布：${String(e)}`
     article.value = null
@@ -69,12 +71,19 @@ async function share() {
       // 用户取消或平台不支持，降级为复制链接
     }
   }
+  if (article.value) reportEvent('share', article.value.id)
   try {
     await navigator.clipboard.writeText(url)
     shareNote.value = '链接已复制，可粘贴分享'
   } catch {
     shareNote.value = '请从地址栏复制当前链接分享'
   }
+}
+
+function onFavoriteToggle() {
+  if (!article.value) return
+  const nowSaved = toggle(article.value.id)
+  reportEvent(nowSaved ? 'favorite' : 'unfavorite', article.value.id)
 }
 </script>
 
@@ -148,7 +157,8 @@ async function share() {
               <span v-if="block.timeRange">时间范围：{{ block.timeRange }}</span>
               <span v-if="block.caliber">口径：{{ block.caliber }}</span>
             </div>
-            <table class="blk-chart-table">
+            <img v-if="block.imageUrl" :src="block.imageUrl" :alt="block.altText || block.title || '信息图表'" class="blk-chart-img" />
+            <table v-else class="blk-chart-table">
               <thead><tr><th>维度</th><th>数值</th></tr></thead>
               <tbody>
                 <tr v-for="(row, ri) in block.data" :key="ri"><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
@@ -190,7 +200,7 @@ async function share() {
 
     <!-- 底部固定操作区：仅「收藏」「分享」 -->
     <div v-if="article" class="read-actions">
-      <button class="read-act" :class="{ saved: has(article.id) }" @click="toggle(article.id)">
+      <button class="read-act" :class="{ saved: has(article.id) }" @click="onFavoriteToggle">
         {{ has(article.id) ? '★ 已收藏' : '☆ 收藏' }}
       </button>
       <button class="read-act" @click="share">↗ 分享</button>
